@@ -1,0 +1,11 @@
+clock/secrets.h
+brain/.venv/
+build/
+.superpowers/
+__pycache__/
+brain/settings*.json
+brain/preview*.png
+brain/preview*.gif
+brain/fonts_*.png
+brain/brain.log
+clock/config.h

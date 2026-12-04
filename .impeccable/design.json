@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T00:00:00Z",
+  "title": "Design System: LED Matrix",
+  "extensions": {
+    "colorMeta": {
+      "lamp": { "role": "primary", "displayName": "Receiver Lamp Orange", "canonical": "#d9531e", "tonalRamp": ["#3a1608", "#5e230d", "#8a3413", "#b44419", "#d9531e", "#e9845c", "#f3b59b", "#fbe6dd"] },
+      "lamp-soft": { "role": "primary", "displayName": "Lamp Wash", "canonical": "#f6dccf" },
+      "ground": { "role": "neutral", "displayName": "Brushed Ground", "canonical": "#d3d6d9", "tonalRamp": ["#17191b", "#222528", "#34383c", "#4d5257", "#a9aeb3", "#d3d6d9", "#e6e8ea", "#f3f4f5"] },
+      "plate": { "role": "neutral", "displayName": "Machined Plate", "canonical": "#e6e8ea" },
+      "plate-hi": { "role": "neutral", "displayName": "Lit Edge", "canonical": "#f3f4f5" },
+      "rule": { "role": "neutral", "displayName": "Rule", "canonical": "#bfc3c7" },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#16181a" },
+      "ink-2": { "role": "neutral", "displayName": "Engraved Ink", "canonical": "#4d5257" },
+      "window": { "role": "neutral", "displayName": "Display Window", "canonical": "#0b0c0d" },
+      "grille": { "role": "neutral", "displayName": "Grille", "canonical": "#a9aeb3" },
+      "ok": { "role": "status", "displayName": "Signal Green", "canonical": "#1f7a46" },
+      "bad": { "role": "status", "displayName": "Fault Red", "canonical": "#b3261e" },
+      "lamp-dark": { "role": "primary", "displayName": "Receiver Lamp Orange (dark)", "canonical": "#e8642c" },
+      "ground-dark": { "role": "neutral", "displayName": "Anodised Graphite", "canonical": "#17191b" },
+      "plate-dark": { "role": "neutral", "displayName": "Graphite Plate", "canonical": "#222528" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The brightness readout number only." },
+      "headline": { "displayName": "Headline", "purpose": "Unit beside a display number, in ink-2." },
+      "title": { "displayName": "Title", "purpose": "Product name in the top bar; Setup address at 600." },
+      "body": { "displayName": "Body", "purpose": "Running text, field values, now-playing title at 700." },
+      "label": { "displayName": "Label", "purpose": "Plate titles in ink-2, sentence case; hints at 400." },
+      "caption": { "displayName": "Caption", "purpose": "Tab bar labels only." }
+    },
+    "shadows": [
+      { "name": "plate", "value": "0 1px 0 var(--plate-hi) inset, 0 1px 2px rgba(20, 24, 28, .12)", "purpose": "Every raised plate and the active segment. Dark: rgba(0, 0, 0, .4)." },
+      { "name": "window-recess", "value": "0 1px 0 var(--plate-hi), inset 0 2px 4px rgba(0, 0, 0, .6)", "purpose": "The display window holding the live board." },
+      { "name": "part", "value": "0 1px 2px rgba(0, 0, 0, .3)", "purpose": "Switch and fader thumbs." },
+      { "name": "track-recess", "value": "inset 0 1px 2px rgba(0, 0, 0, .25)", "purpose": "The brightness fader track." }
+    ],
+    "motion": [
+      { "name": "control", "value": ".15s", "purpose": "Switch track colour and thumb travel." },
+      { "name": "arrive", "value": ".45s cubic-bezier(.16, 1, .3, 1)", "purpose": "New song arriving in the now-playing card: 6px rise plus clip wipe in reading direction." },
+      { "name": "press", "value": "translateY(1px)", "purpose": "Button press nudge." },
+      { "name": "reduced-motion", "value": "transition: none; animation: none", "purpose": "All motion removed under prefers-reduced-motion." }
+    ],
+    "breakpoints": [
+      { "name": "column", "value": "720px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default engraved button on a plate.",
+      "html": "<button class=\"ds-btn\">Save</button>",
+      "css": ".ds-btn { min-height: 48px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--rule, #bfc3c7); background: var(--plate-hi, #f3f4f5); color: var(--ink, #16181a); font: 600 16px/1.45 'Hanken Grotesk', 'Heebo', system-ui, sans-serif; cursor: pointer; } .ds-btn:hover { border-color: var(--ink-2, #4d5257); } .ds-btn:active { transform: translateY(1px); } .ds-btn:focus-visible { outline: 2px solid var(--focus, #16181a); outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one lamp-lit action on a screen.",
+      "html": "<button class=\"ds-btn-primary\">Apply</button>",
+      "css": ".ds-btn-primary { min-height: 48px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--lamp, #d9531e); background: var(--lamp, #d9531e); color: var(--lamp-ink, #fff); font: 600 16px/1.45 'Hanken Grotesk', 'Heebo', system-ui, sans-serif; cursor: pointer; } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary:focus-visible { outline: 2px solid var(--focus, #16181a); outline-offset: 2px; }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "nav",
+      "refersTo": "segment-active",
+      "description": "Mode selector; the pressed segment is raised and its lamp dot lights.",
+      "html": "<div class=\"ds-seg\"><button aria-pressed=\"true\"><i></i>Normal</button><button aria-pressed=\"false\"><i></i>Music</button><button aria-pressed=\"false\"><i></i>Extra</button></div>",
+      "css": ".ds-seg { display: flex; background: var(--ground, #d3d6d9); border-radius: 6px; padding: 3px; gap: 3px; font-family: 'Hanken Grotesk', system-ui, sans-serif; } .ds-seg button { flex: 1 0 auto; min-height: 44px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; font: 500 16px/1 inherit; color: var(--ink-2, #4d5257); display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; } .ds-seg i { width: 8px; height: 8px; border-radius: 50%; background: var(--rule, #bfc3c7); } .ds-seg button[aria-pressed=\"true\"] { background: var(--plate-hi, #f3f4f5); color: var(--ink, #16181a); font-weight: 700; box-shadow: 0 1px 0 #f3f4f5 inset, 0 1px 2px rgba(20,24,28,.12); } .ds-seg button[aria-pressed=\"true\"] i { background: var(--lamp, #d9531e); } .ds-seg button:focus-visible { outline: 2px solid var(--focus, #16181a); outline-offset: 2px; }"
+    },
+    {
+      "name": "Switch",
+      "kind": "custom",
+      "description": "Toggle; the track lights with the lamp when on.",
+      "html": "<label class=\"ds-switch\"><input type=\"checkbox\" checked><span></span></label>",
+      "css": ".ds-switch { position: relative; display: inline-block; width: 52px; height: 30px; } .ds-switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; } .ds-switch span { position: absolute; inset: 0; border-radius: 15px; background: var(--rule, #bfc3c7); transition: background .15s; pointer-events: none; } .ds-switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--plate-hi, #f3f4f5); box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; } .ds-switch input:checked + span { background: var(--lamp, #d9531e); } .ds-switch input:checked + span::after { transform: translateX(22px); } .ds-switch input:focus-visible + span { outline: 2px solid var(--focus, #16181a); outline-offset: 2px; }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Labelled text or select field.",
+      "html": "<label class=\"ds-field\">City<input value=\"London\"></label>",
+      "css": ".ds-field { display: grid; gap: 4px; font: 400 14px/1.45 'Hanken Grotesk', system-ui, sans-serif; color: var(--ink-2, #4d5257); } .ds-field input { min-height: 48px; padding: 0 12px; border: 1px solid var(--rule, #bfc3c7); border-radius: 6px; background: var(--plate-hi, #f3f4f5); color: var(--ink, #16181a); font: inherit; font-size: 16px; } .ds-field input:hover { border-color: var(--ink-2, #4d5257); } .ds-field input:focus-visible { outline: 2px solid var(--focus, #16181a); outline-offset: 2px; }"
+    },
+    {
+      "name": "Widget Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Editor tray item that adds a widget.",
+      "html": "<button class=\"ds-chip\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 8v4l3 2\"/></svg>Clock</button>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px 0 8px; border: 1px solid var(--rule, #bfc3c7); border-radius: 6px; background: var(--plate-hi, #f3f4f5); color: var(--ink, #16181a); font: 600 16px/1 'Hanken Grotesk', system-ui, sans-serif; cursor: pointer; } .ds-chip svg { color: var(--ink-2, #4d5257); } .ds-chip:hover { border-color: var(--ink-2, #4d5257); } .ds-chip:focus-visible { outline: 2px solid var(--focus, #16181a); outline-offset: 2px; }"
+    },
+    {
+      "name": "Plate",
+      "kind": "card",
+      "refersTo": "plate",
+      "description": "Machined container with a lit top edge and a sentence-case title.",
+      "html": "<section class=\"ds-plate\"><h2>Brightness</h2><p>Board brightness for this mode.</p></section>",
+      "css": ".ds-plate { background: var(--plate, #e6e8ea); border-radius: 6px; box-shadow: 0 1px 0 var(--plate-hi, #f3f4f5) inset, 0 1px 2px rgba(20,24,28,.12); padding: 16px; font: 400 16px/1.45 'Hanken Grotesk', system-ui, sans-serif; color: var(--ink, #16181a); } .ds-plate h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--ink-2, #4d5257); } .ds-plate p { margin: 0; }"
+    },
+    {
+      "name": "Faceplate",
+      "kind": "custom",
+      "refersTo": "display-window",
+      "description": "Signature: black display window on a speaker-grille dot field at the LED pitch.",
+      "html": "<figure class=\"ds-face\"><div class=\"ds-window\"></div><div class=\"ds-np\"><b>Nothing playing</b><span>Songs switch the board to Music</span></div></figure>",
+      "css": ".ds-face { margin: 0; display: grid; gap: 12px; padding: 16px; border-radius: 6px; box-shadow: 0 1px 0 #f3f4f5 inset, 0 1px 2px rgba(20,24,28,.12); background: radial-gradient(circle, var(--grille, #a9aeb3) 1.3px, transparent 1.7px) 0 0 / 7px 7px, var(--plate, #e6e8ea); font-family: 'Hanken Grotesk', system-ui, sans-serif; } .ds-window { aspect-ratio: 4 / 1; background: var(--window, #0b0c0d); border-radius: 4px; box-shadow: 0 1px 0 #f3f4f5, inset 0 2px 4px rgba(0,0,0,.6); } .ds-np { display: grid; width: fit-content; background: var(--plate, #e6e8ea); border-radius: 4px; padding: 8px 12px; } .ds-np b { font-size: 16px; color: var(--ink, #16181a); } .ds-np span { font-size: 14px; color: var(--ink-2, #4d5257); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Hi-Fi Faceplate",
+    "overview": "The site is the front panel of a home hi-fi receiver. The live board sits in the receiver's black display window, framed by a speaker-grille dot field whose pitch echoes the LED dots. Everything else is calm machined aluminium: flat plates stacked on a brushed ground, each with a 1px lit top edge. One orange lamp lights only for what is live: the active mode, the connection, the fill of the brightness fader, the switched-on toggle, the primary action.\n\nDensity is phone-first and one-handed. A single 720px column of plates, 12px apart, with a fixed tab bar at the bottom. Nothing competes with the display window; the board is the hero and the faceplate serves it. Dark mode is anodised graphite with the same structure and a slightly brighter lamp.\n\nThe world refuses the smart-home default (white cards with blue chips) and the three directions the owner rejected as \"looks AI\": the dark neon control-room dashboard, colourful glassmorphism gradients, and the retro neon terminal.",
+    "keyCharacteristics": [
+      "Cool brushed-aluminium greys, near-black ink, one orange lamp.",
+      "One type family (Hanken Grotesk, Heebo for Hebrew), tabular numerals everywhere.",
+      "Flat plates with a 1px inset top highlight and a 1-2px contact shadow; no glow, no glass.",
+      "Square-ish corners: 6px outer, 4px nested, 3px innermost.",
+      "Signature: the 7px speaker-grille dot field around the display window.",
+      "Full RTL: every directional detail (switch thumb, fader fill, entrance clip) mirrors."
+    ],
+    "rules": [
+      { "name": "The One Lamp Rule", "body": "Orange means \"live\" or \"do it\". If an element is neither the current state nor the primary action on its screen, it is not orange. Inactive mode dots use `rule` grey.", "section": "colors" },
+      { "name": "The Window Is Black Rule", "body": "Board imagery (preview, cover art, editor stage) always sits on `window`, never on a plate, so LED colours read as light on glass.", "section": "colors" },
+      { "name": "The Tabular Rule", "body": "Numerals are tabular on every surface (set on `body`) so percents, times and zoom levels never jitter as they change.", "section": "typography" },
+      { "name": "The Sentence Case Rule", "body": "Plate titles are short sentence-case nouns (\"Mode\", \"Brightness\") in `ink-2`; no uppercase tracking labels above them.", "section": "typography" },
+      { "name": "The No Glow Rule", "body": "Light never spreads. The lamp is a flat colour; nothing gets a coloured blur, bloom or backdrop-filter.", "section": "elevation" }
+    ],
+    "dos": [
+      "**Do** reserve `lamp` for live state and the single primary action per screen (The One Lamp Rule).",
+      "**Do** put any board imagery on `window` black, with pixelated rendering.",
+      "**Do** build every container as a `plate` with the Plate shadow and 6px corners; nest inner parts at 4px and 3px.",
+      "**Do** keep tap targets at 48px (44px for segments and chips) and mirror every directional detail in RTL.",
+      "**Do** use drawn inline SVG icons in `currentColor`.",
+      "**Do** keep numerals tabular and hierarchy within the one family."
+    ],
+    "donts": [
+      "**Don't** add a second accent hue, blue chips or white cards on white.",
+      "**Don't** add glow, neon, colour-gradient surface fills, glassmorphism or backdrop blur (the rejected directions). Gradients are allowed only as mechanism: the grille dot lattice and the fader fill.",
+      "**Don't** light a lamp dot on an inactive option.",
+      "**Don't** add uppercase tracked labels above plate titles.",
+      "**Don't** round plates beyond 6px or make controls pill-shaped other than the switch."
+    ]
+  }
+}

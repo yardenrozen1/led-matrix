@@ -1,0 +1,48 @@
+/* Fonts ship with the site (no Google request): SIL Open Font License, see fonts/OFL-*.txt */
+@font-face { font-family: "Hanken Grotesk"; font-weight: 400 700; font-display: swap; src: url("../fonts/hanken-grotesk-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Heebo"; font-weight: 400 700; font-display: swap; src: url("../fonts/heebo-hebrew.woff2") format("woff2");
+  unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F; }
+
+/* Home hi-fi faceplate: machined aluminium, one orange lamp for what is live. */
+:root {
+  --ground: #d3d6d9;      /* brushed aluminium */
+  --plate: #e6e8ea;       /* a raised plate */
+  --plate-hi: #f3f4f5;    /* the plate's top edge catching light */
+  --rule: #bfc3c7;
+  --ink: #16181a;
+  --ink-2: #4d5257;       /* secondary text, 7:1 on plate */
+  --window: #0b0c0d;      /* the receiver's display window */
+  --grille: #a9aeb3;      /* speaker grille dots */
+  --lamp: #d9531e;        /* live state and the primary action only */
+  --lamp-ink: #ffffff;
+  --lamp-soft: #f6dccf;
+  --ok: #1f7a46;
+  --bad: #b3261e;
+  --focus: #16181a;
+
+  --font: "Hanken Grotesk", "Heebo", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;  /* Heebo: the Hebrew letters */
+  --fs-xs: 12px; --fs-s: 14px; --fs-m: 16px; --fs-l: 20px; --fs-xl: 28px; --fs-xxl: 56px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+  --radius: 6px;
+  --tap: 48px;
+  --shadow: 0 1px 0 var(--plate-hi) inset, 0 1px 2px rgba(20, 24, 28, .12);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #17191b; --plate: #222528; --plate-hi: #2c3034; --rule: #34383c;
+    --ink: #eceef0; --ink-2: #aab0b6; --window: #050606; --grille: #3d4247;
+    --lamp: #e8642c; --lamp-ink: #160a04; --lamp-soft: #3a2218; --ok: #5cc28a; --bad: #ff8a80; --focus: #eceef0;
+    --shadow: 0 1px 0 var(--plate-hi) inset, 0 1px 2px rgba(0, 0, 0, .4);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #17191b; --plate: #222528; --plate-hi: #2c3034; --rule: #34383c;
+  --ink: #eceef0; --ink-2: #aab0b6; --window: #050606; --grille: #3d4247;
+  --lamp: #e8642c; --lamp-ink: #160a04; --lamp-soft: #3a2218; --ok: #5cc28a; --bad: #ff8a80; --focus: #eceef0;
+  --shadow: 0 1px 0 var(--plate-hi) inset, 0 1px 2px rgba(0, 0, 0, .4);
+  color-scheme: dark;
+}

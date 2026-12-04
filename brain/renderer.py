@@ -1,0 +1,64 @@
+"""Draws the whole board picture for a mode: every widget at its place, in list order."""
+import dataclasses
+from datetime import datetime
+
+from PIL import Image
+
+import now_playing
+import settings
+from widgets import Context, draw, pick_font
+
+
+def render_frame(s, mode, ctx):
+    picture = Image.new("RGB", settings.board_size(s))
+    for widget in mode["widgets"]:
+        picture.paste(draw(widget, ctx), (widget["x"], widget["y"]))
+    return picture
+
+
+def self_check():
+    song = {"artist": "Taylor Swift", "title": "The Fate of Ophelia", "album": "",
+            "lyrics": now_playing.parse_lrc("[00:01.00] I heard you calling\n[00:05.00] on the megaphone"),
+            "cover": Image.new("RGB", (32, 32), (200, 50, 50))}
+    music = settings.DEFAULTS["modes"][1]
+    ctx = Context(now=datetime(2026, 12, 2, 12, 0), song=song, song_seconds=0, weather=None, stocks={}, sample=False)
+    for t in (0.5, 1.2, 3.0, 5.3):  # includes moments in the middle of a slide
+        ctx = dataclasses.replace(ctx, song_seconds=t)
+        assert render_frame(settings.DEFAULTS, music, ctx).tobytes() == now_playing.render(song, t).tobytes(), t
+    he = dict(song, artist="עומר אדם", title="שני משוגעים", cover=None, lyrics=[])
+    assert render_frame(settings.DEFAULTS, music, dataclasses.replace(ctx, song=he)).size == (128, 32)
+    normal = settings.DEFAULTS["modes"][0]
+    pic = render_frame(settings.DEFAULTS, normal, dataclasses.replace(ctx, song=None, weather=21.4))
+    assert pic.getbbox() is not None  # something is lit
+    assert pick_font(10).height == 10 and pick_font(40).height == 13 and pick_font(3).height == 8
+    # every widget's colour can be chosen
+    red = lambda pic: any(p == (255, 0, 0) for p in pic.get_flattened_data())
+    for kind, extra in (("title", {}), ("artist", {}), ("lyrics", {}), ("title", {"with_artist": True, "artist_color": "#ff0000", "color": "#ffffff"})):
+        one = {"id": "c", "kind": "extra", "brightness": 60, "widgets": [settings.widget("w", kind, 0, 0, 64, 32, **({"color": "#ff0000"} | extra))]}
+        assert red(render_frame(settings.DEFAULTS, one, dataclasses.replace(ctx, song_seconds=3.0))), (kind, extra)
+    stock_red = {"id": "c", "kind": "extra", "brightness": 60, "widgets": [settings.widget("s", "stock", 0, 0, 64, 32, symbol="AMD", color="#ff0000")]}
+    assert red(render_frame(settings.DEFAULTS, stock_red, dataclasses.replace(ctx, stocks={"AMD": (100.0, 1.0)})))
+    # stock: never a cut number; the layout that fits the box (symbol, price, daily change)
+    from widgets import stock_rows
+    quote = (168.42, 1.234)
+    assert stock_rows("RKLB", quote, 32, 32) == ["RKLB", "168.42", "+1.2%"]
+    assert stock_rows("RKLB", quote, 128, 10) == ["RKLB 168.42 +1.2%"]
+    assert stock_rows("RKLB", quote, 64, 16) == ["RKLB", "168.42 +1.2%"]
+    assert stock_rows("RKLB", quote, 32, 16) == ["RKLB", "+1.2%"]
+    assert stock_rows("RKLB", (1234.5, -0.04), 30, 8) == ["-0.0%"]
+    assert stock_rows("RKLB", None, 32, 32) == ["RKLB", "--"]
+    from widgets import FONTS
+    dot = Image.new("RGB", (5, 8))
+    FONTS[0].draw(dot, (0, 0), ".", (255, 255, 255))
+    assert sum(p != (0, 0, 0) for p in dot.get_flattened_data()) == 1  # a decimal point, not a little "+"
+    # title + artist in low boxes must not crash (review #1)
+    for h in (8, 12, 16, 20, 23):
+        low = {"id": "c", "kind": "extra", "brightness": 60, "widgets": [settings.widget("t", "title", 0, 0, 30, h, with_artist=True)]}
+        render_frame(settings.DEFAULTS, low, ctx)
+    # every widget type on a bigger board, with and without data
+    big = settings.scale(settings.DEFAULTS, {"panel_w": 64, "panel_h": 32, "cols": 2, "rows": 2})
+    every = {"id": "all", "kind": "extra", "brightness": 60, "widgets": [
+        settings.widget(t, t, 0, 0, 64, 20, symbol="AAPL") for t in settings.WIDGET_TYPES]}
+    for c in (ctx, dataclasses.replace(ctx, song=None, sample=True, stocks={"AAPL": (190.5, -1.25)}, weather=-3.0),
+              dataclasses.replace(ctx, song=None)):
+        assert render_frame(big, every, c).size == (128, 64)

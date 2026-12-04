@@ -1,0 +1,306 @@
+// Editor: lay out each mode's widgets on a pixel canvas, and set the mode's name, hours and brightness.
+import { ICONS } from "./icons.js";
+import { t } from "./i18n.js";
+import { boardSize, mode, on, save, store } from "./store.js";
+import { brightnessControl, el, switchRow } from "./ui.js";
+
+const TYPES = ["clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics"];
+const DEFAULT_COLORS = { clock: "#ffffff", date: "#00a0ff", weather: "#ffd250", stock: "#ffffff", title: "#ffffff", artist: "#78b4ff", lyrics: "#ffd250" };
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+const newId = (prefix) => prefix + "-" + Math.random().toString(36).slice(2, 7);
+
+let root, visible = false, previewBusy = false, current = "normal", selected = null, zoom = 0;
+const parts = {};
+
+export function mount(node) {
+  root = node;
+  parts.tabs = el("div", { className: "seg" });
+  parts.stage = el("div", { className: "stage", dir: "ltr" });
+  parts.preview = el("img", { className: "stage-img", alt: "" });
+  parts.lines = el("div", { className: "stage-layer" });
+  parts.boxes = el("div", { className: "stage-layer" });
+  parts.stage.append(parts.preview, parts.lines, parts.boxes);
+  parts.caption = el("p", { className: "hint stage-caption" });
+  parts.zoomOut = el("button", { type: "button", className: "btn step", innerHTML: ICONS.minus, onclick: () => setZoom(zoom - 1) });
+  parts.zoomIn = el("button", { type: "button", className: "btn step", innerHTML: ICONS.plus, onclick: () => setZoom(zoom + 1) });
+  parts.zoomLabel = el("span", { className: "zoom-label" });
+  parts.hint = el("p", { className: "hint" });
+  parts.tray = el("div", { className: "tray" });
+  parts.selected = el("div", { className: "plate" });
+  parts.settings = el("div", { className: "plate" });
+  parts.modesTitle = el("h2");
+  parts.addTitle = el("h2");
+
+  root.append(
+    el("div", { className: "plate" }, parts.modesTitle, parts.tabs),
+    el("div", { className: "plate" },
+      el("div", { className: "stage-frame" }, parts.stage),
+      parts.caption,
+      el("div", { className: "row" }, el("div", { className: "zoom" }, parts.zoomOut, parts.zoomLabel, parts.zoomIn), parts.hint)),
+    el("div", { className: "plate" }, parts.addTitle, parts.tray),
+    parts.selected,
+    parts.settings,
+  );
+  on("settings", render);
+  on("status", renderPreviewCaption);
+  window.addEventListener("resize", () => { zoom = 0; if (visible) renderStage(); });
+}
+
+const currentMode = () => mode(current) || store.settings.modes[0];
+const widget = () => currentMode().widgets.find((w) => w.id === selected);
+
+function render() {
+  if (!root || !store.settings) return;
+  if (!mode(current)) current = store.settings.modes[0].id;
+  if (!widget()) selected = null;
+  renderTabs();
+  renderStage();
+  renderTray();
+  renderSelected();
+  renderSettings();
+  renderPreviewCaption();
+}
+
+function renderTabs() {
+  parts.modesTitle.textContent = t("editor.modes");
+  const add = el("button", { type: "button", innerHTML: ICONS.plus, onclick: addMode });
+  add.setAttribute("aria-label", t("editor.addMode"));
+  parts.tabs.replaceChildren(...store.settings.modes.map((m) => {
+    const b = el("button", { type: "button" }, el("span", { textContent: m.name }));
+    b.setAttribute("aria-pressed", String(m.id === current));
+    b.onclick = () => { current = m.id; selected = null; render(); };
+    return b;
+  }), add);
+}
+
+function fitZoom() {
+  const width = parts.stage.parentElement.clientWidth - 2;
+  return Math.max(1, Math.floor(width / boardSize().w));
+}
+
+function setZoom(value) { zoom = clamp(value, 1, 16); renderStage(); }
+
+function renderStage() {
+  const { w, h } = boardSize();
+  if (!zoom) zoom = fitZoom();
+  Object.assign(parts.stage.style, { width: w * zoom + "px", height: h * zoom + "px" });
+  parts.zoomLabel.textContent = "×" + zoom;
+  parts.zoomOut.setAttribute("aria-label", t("editor.zoomOut"));
+  parts.zoomIn.setAttribute("aria-label", t("editor.zoomIn"));
+  parts.hint.textContent = t("editor.hint");
+  const p = store.settings.panels;
+  const line = (cls, prop, at) => { const d = el("div", { className: "panel-line " + cls }); d.style[prop] = at + "px"; return d; };
+  parts.lines.replaceChildren(
+    ...Array.from({ length: p.cols - 1 }, (_, i) => line("v", "left", (i + 1) * p.panel_w * zoom)),
+    ...Array.from({ length: p.rows - 1 }, (_, i) => line("h", "top", (i + 1) * p.panel_h * zoom)));
+  parts.boxes.replaceChildren(...currentMode().widgets.map((wd) => {
+    const box = el("div", { className: "box" + (wd.id === selected ? " sel" : "") },
+      el("span", { className: "box-name", textContent: t("widget." + wd.type) }), el("span", { className: "handle" }));
+    Object.assign(box.style, { left: wd.x * zoom + "px", top: wd.y * zoom + "px", width: wd.w * zoom + "px", height: wd.h * zoom + "px" });
+    box.addEventListener("pointerdown", (e) => startDrag(e, wd, e.target.classList.contains("handle")));
+    return box;
+  }));
+}
+
+// Drag moves a widget; dragging its corner resizes it. Whole board pixels, always inside the board.
+function startDrag(e, wd, resize) {
+  e.preventDefault();
+  if (selected !== wd.id) { selected = wd.id; renderStage(); renderSelected(); }
+  const start = { x: e.clientX, y: e.clientY, wx: wd.x, wy: wd.y, ww: wd.w, wh: wd.h };
+  const { w: bw, h: bh } = boardSize();
+  const move = (ev) => {
+    const dx = Math.round((ev.clientX - start.x) / zoom), dy = Math.round((ev.clientY - start.y) / zoom);
+    if (resize) {
+      wd.w = clamp(start.ww + dx, 4, bw - wd.x);
+      wd.h = clamp(start.wh + dy, 4, bh - wd.y);
+    } else {
+      wd.x = clamp(start.wx + dx, 0, bw - wd.w);
+      wd.y = clamp(start.wy + dy, 0, bh - wd.h);
+    }
+    renderStage();
+    renderNumbers();
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    save();
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+}
+
+function renderTray() {
+  parts.addTitle.textContent = t("editor.add");
+  parts.tray.replaceChildren(...TYPES.map((type) => {
+    const b = el("button", { type: "button", className: "chip", onclick: () => addWidget(type) }, el("span", { innerHTML: ICONS.plus, className: "icon" }), el("span", { textContent: t("widget." + type) }));
+    b.title = t("widget." + type + ".note");
+    return b;
+  }));
+}
+
+const numberInputs = {};
+function renderNumbers() {
+  const wd = widget();
+  if (wd) for (const k of ["x", "y", "w", "h"]) if (numberInputs[k] && document.activeElement !== numberInputs[k]) numberInputs[k].value = wd[k];
+}
+
+function field(label, input) { return el("label", { className: "field" }, el("span", { textContent: label }), input); }
+
+function renderSelected() {
+  const wd = widget();
+  parts.selected.hidden = !wd;
+  if (!wd) return;
+  const { w: bw, h: bh } = boardSize();
+  const nums = ["x", "y", "w", "h"].map((k) => {
+    const input = el("input", { type: "number", inputMode: "numeric", value: wd[k] });
+    input.onchange = () => {
+      const v = parseInt(input.value, 10) || 0;
+      if (k === "w") wd.w = clamp(v, 4, bw - wd.x);
+      if (k === "h") wd.h = clamp(v, 4, bh - wd.y);
+      if (k === "x") wd.x = clamp(v, 0, bw - wd.w);
+      if (k === "y") wd.y = clamp(v, 0, bh - wd.h);
+      input.value = wd[k];
+      renderStage();
+      save();
+    };
+    numberInputs[k] = input;
+    return field(k === "w" ? "W" : k === "h" ? "H" : k.toUpperCase(), input);
+  });
+  const options = [];
+  const color = (label, key, fallback) => {
+    const input = el("input", { type: "color", value: wd.options[key] || fallback });
+    input.oninput = () => { wd.options[key] = input.value; save(); };
+    options.push(field(label, input));
+  };
+  const check = (label, key, rerender) => {
+    const row = switchRow((checked) => { wd.options[key] = checked; save(); if (rerender) renderSelected(); });
+    row.text.textContent = label;
+    row.input.checked = !!wd.options[key];
+    options.push(row.el);
+  };
+  if (wd.type in DEFAULT_COLORS) color(t(wd.type === "stock" ? "editor.symbolColor" : wd.type === "title" ? "editor.titleColor" : "editor.color"), "color", DEFAULT_COLORS[wd.type]);
+  if (wd.type === "title") check(t("editor.withArtist"), "with_artist", true);
+  if (wd.type === "title" && wd.options.with_artist) color(t("editor.artistColor"), "artist_color", DEFAULT_COLORS.artist);
+  if (wd.type === "clock") check(t("editor.seconds"), "seconds");
+  if (wd.type === "stock") {
+    const input = el("input", { value: wd.options.symbol || "", dir: "ltr", autocapitalize: "characters", spellcheck: false });
+    input.onchange = () => { wd.options.symbol = input.value.trim().toUpperCase(); input.value = wd.options.symbol; save(); };
+    options.push(field(t("editor.symbol"), input));
+  }
+  const del = el("button", { type: "button", className: "btn danger", onclick: () => {
+    currentMode().widgets = currentMode().widgets.filter((w) => w.id !== selected);
+    selected = null;
+    render();
+    save();
+  } }, el("span", { innerHTML: ICONS.trash, className: "icon" }), el("span", { textContent: t("editor.delete") }));
+  parts.selected.replaceChildren(el("h2", { textContent: t("editor.selected") + " · " + t("widget." + wd.type) }),
+    el("p", { className: "hint", textContent: t("widget." + wd.type + ".note") }),
+    el("div", { className: "grid4" }, ...nums), ...options, el("div", { className: "row" }, del));
+}
+
+function renderSettings() {
+  const m = currentMode();
+  const fixed = m.kind === "normal" || m.kind === "music";
+  const name = el("input", { value: m.name, dir: "auto" });
+  name.onchange = () => { m.name = name.value.trim() || t("editor.newMode"); renderTabs(); save(); };
+  const items = [el("h2", { textContent: t("editor.modeSettings") }), field(t("editor.name"), name)];
+  if (fixed) {
+    items.push(el("p", { className: "hint", textContent: t("editor.kind") + ": " + t("kind." + m.kind) }));
+  } else {
+    const kind = el("select", {}, ...["extra", "scheduled"].map((k) => el("option", { value: k, textContent: t("kind." + k), selected: m.kind === k })));
+    kind.onchange = () => {
+      m.kind = kind.value;
+      if (m.kind === "scheduled") Object.assign(m, { start: m.start || "23:00", end: m.end || "07:00", days: m.days || [0, 1, 2, 3, 4, 5, 6] });
+      renderSettings();
+      save();
+    };
+    items.push(field(t("editor.kind"), kind));
+  }
+  if (m.kind === "scheduled") {
+    const time = (key) => {
+      const input = el("input", { type: "time", value: m[key] });
+      input.onchange = () => { m[key] = input.value; save(); };
+      return input;
+    };
+    const days = el("div", { className: "seg days", role: "group" }, ...t("days").map((d, i) => {
+      const b = el("button", { type: "button", textContent: d });
+      b.setAttribute("aria-pressed", String((m.days || []).includes(i)));
+      b.onclick = () => {
+        m.days = (m.days || []).includes(i) ? m.days.filter((x) => x !== i) : [...(m.days || []), i].sort();
+        renderSettings();
+        save();
+      };
+      return b;
+    }));
+    days.setAttribute("aria-label", t("editor.days"));
+    items.push(el("div", { className: "grid2" }, field(t("editor.from"), time("start")), field(t("editor.to"), time("end"))), days);
+  }
+  const bright = brightnessControl((value) => { m.brightness = value; save(); });
+  bright.set(m.brightness);
+  items.push(el("h2", { textContent: t("brightness") }), bright.el);
+  if (m.kind !== "music") {
+    const sw = switchRow((checked) => { m.music_interrupts = checked; save(); });
+    sw.text.textContent = t("board.interrupts");
+    sw.hint.textContent = t("board.interrupts.hint", { mode: m.name });
+    sw.input.checked = m.music_interrupts !== false;
+    items.push(sw.el);
+  }
+  if (!fixed) {
+    items.push(el("div", { className: "row" }, el("button", { type: "button", className: "btn danger", onclick: () => {
+      if (!confirm(t("editor.confirmDelete", { mode: m.name }))) return;
+      store.settings.modes = store.settings.modes.filter((x) => x.id !== m.id);
+      current = store.settings.modes[0].id;
+      render();
+      save();
+    } }, el("span", { innerHTML: ICONS.trash, className: "icon" }), el("span", { textContent: t("editor.deleteMode") }))));
+  }
+  parts.settings.replaceChildren(...items);
+}
+
+function addWidget(type) {
+  const { w, h } = boardSize();
+  const wd = { id: newId(type), type, x: 0, y: 0, w: Math.min(type === "cover" ? h : 40, w), h: Math.min(type === "cover" ? h : 16, h), options: {} };
+  if (type === "stock") wd.options.symbol = "AAPL";
+  currentMode().widgets.push(wd);
+  selected = wd.id;
+  render();
+  save();
+  parts.selected.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function addMode() {
+  const m = { id: newId("mode"), name: t("editor.newMode"), kind: "extra", brightness: 60, music_interrupts: true, widgets: [] };
+  store.settings.modes.push(m);
+  current = m.id;
+  selected = null;
+  render();
+  save();
+}
+
+/** The live board when this mode is the one showing; otherwise this mode drawn with a sample song. */
+const isLive = () => {
+  const m = currentMode(), s = store.status;
+  return m.id === s.mode && !(m.kind === "music" && !s.song);
+};
+
+function renderPreviewCaption() {
+  if (!root || !store.settings) return;
+  parts.caption.textContent = isLive() ? t("board.preview") : t("board.sample", { mode: currentMode().name });
+}
+
+function refreshPreview() {
+  if (!visible) return;
+  if (!previewBusy && !document.hidden) {
+    previewBusy = true;
+    const next = new Image();
+    next.onload = () => { parts.preview.src = next.src; previewBusy = false; };
+    next.onerror = () => { previewBusy = false; };
+    next.src = (isLive() ? "/api/preview.png?" : "/api/sample.png?mode=" + encodeURIComponent(currentMode().id) + "&") + "scale=4&t=" + Date.now();
+  }
+  setTimeout(refreshPreview, 250);
+}
+
+export function show() { visible = true; zoom = 0; render(); refreshPreview(); }
+export function hide() { visible = false; }
