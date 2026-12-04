@@ -14,6 +14,8 @@ export function mount(node) {
   on("status", () => {  // the address arrives with the first status
     const line = root.querySelector(".address");
     if (line && store.status.address) line.textContent = store.status.address;
+    const noKey = root.querySelector(".no-key");
+    if (noKey) noKey.hidden = store.status.audd_key !== false;
   });
   on("changed", () => { undoVisible = false; const b = root.querySelector(".undo"); if (b) b.hidden = true; });
   render();
@@ -127,6 +129,10 @@ function render() {
   const after = choice(t("setup.afterMusic"), [["previous", t("afterMusic.previous")], ["auto", t("afterMusic.auto")]], s.after_music,
     (value) => { s.after_music = value; save(); });
   after.classList.add("stack");
+  const recognition = choice(t("setup.recognition"), [["shazam_audd", t("recognition.shazam_audd")], ["shazam", t("recognition.shazam")],
+    ["audd", t("recognition.audd")]], s.recognition, (value) => { s.recognition = value; save(); });
+  recognition.classList.add("stack");
+  const noKey = el("p", { className: "hint no-key", textContent: t("recognition.noKey"), hidden: store.status.audd_key !== false });
   const lat = el("input", { type: "number", step: "0.0001", value: s.city.lat, inputMode: "decimal" });
   const lon = el("input", { type: "number", step: "0.0001", value: s.city.lon, inputMode: "decimal" });
   const saveCoords = el("button", { type: "button", className: "btn", textContent: t("setup.saveCity"), onclick: () => {
@@ -153,6 +159,7 @@ function render() {
   const advanced = el("details", { className: "plate", open: advancedOpen, ontoggle: () => { advancedOpen = advanced.open; } },
     el("summary", { textContent: t("setup.advanced") }),
     el("p", { className: "label", textContent: t("setup.afterMusic") }), after,
+    el("h2", { textContent: t("setup.recognition") }), el("p", { className: "hint", textContent: t("recognition.hint") }), recognition, noKey,
     el("h2", { textContent: t("pin.title") }), el("p", { className: "hint", textContent: t("pin.hint") }),
     field(t("pin.label"), pinInput), el("div", { className: "row" }, setPin, removePin),
     el("h2", { textContent: t("setup.coords") }),

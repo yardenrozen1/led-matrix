@@ -21,6 +21,7 @@ from PIL import Image
 import modes
 import now_playing
 import pin
+import recognize
 import sources
 import renderer
 import settings
@@ -124,7 +125,8 @@ def make_app(state, board=None):
         song = {"title": song["title"], "artist": song["artist"], "has_cover": song.get("cover") is not None} if song else None
         return {"mode": state.mode_id, "manual": state.manual, "auto": state.manual is None,
                 "interrupting": state.interrupting, "song": song, "board": state.board_ok,
-                "address": address(), "lan_ip": lan_ip(), "pin": bool(state.settings.get("pin_hash"))}
+                "address": address(), "lan_ip": lan_ip(), "pin": bool(state.settings.get("pin_hash")),
+                "audd_key": recognize.audd_key() is not None}
 
     @app.post("/api/pin")
     def set_pin(body: dict = Body(...)):
@@ -292,6 +294,11 @@ def self_check():
         assert c.post("/api/undo", headers={"X-Pin": "2468"}).status_code == 200
         assert c.get("/api/status").json()["pin"] is True
         assert c.get("/api/status").json()["pin"] is True and c.get("/api/settings").status_code == 200
+        status = c.get("/api/status").json()
+        assert isinstance(status["audd_key"], bool)
+        import recognize
+        key = recognize.audd_key()
+        assert not key or key not in c.get("/api/status").text + c.get("/api/settings").text  # the key never leaves the brain
         s = c.get("/api/settings").json()
         assert c.put("/api/settings", json=s).json()["detail"]["errors"][0]["code"] == "pin_required"
         assert c.put("/api/settings", json=s, headers={"X-Pin": "1111"}).json()["detail"]["errors"][0]["code"] == "bad_pin"

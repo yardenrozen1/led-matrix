@@ -124,8 +124,9 @@ By default anyone on your WiFi can change the board. To require a PIN, open **Se
 
 ## Privacy
 
-- To recognise a song, the brain sends the last 12 seconds of the room's sound to Shazam: only when it hears something, or to check whether a song has ended. The sound is kept in memory for those seconds and never saved.
+- To recognise a song, the brain sends the last 12 seconds of the room's sound to Shazam, only when it hears something; while a song plays it asks rarely (about every 45 seconds, more often near the song's end). The sound is kept in memory for those seconds and never saved.
 - Song recognition uses [shazamio](https://github.com/shazamio/ShazamIO), an unofficial library; it may stop working if Shazam changes.
+- **Optional backup: [AudD](https://audd.io/)**, a paid service with some free requests. Put your key in `brain/audd_key.txt` (git ignores it) and choose in **Setup → Advanced → Song recognition**: AudD only when Shazam is busy (the default), Shazam only, or AudD only. Without a key, only Shazam is used.
 - Weather and city search come from [Open-Meteo](https://open-meteo.com/), album covers from [Deezer](https://www.deezer.com/), lyrics from [LRCLIB](https://lrclib.net/), and stock prices from an unofficial Yahoo Finance endpoint. Only the city's coordinates, the song's name or the stock symbol are sent.
 - The site has no accounts and no tracking. Settings stay in `brain/settings.json` on your computer.
 

@@ -25,6 +25,7 @@ DEFAULTS = {
     "city": {"name": "", "lat": 0.0, "lon": 0.0},  # no city until one is picked on the site
     "timezone": {"name": "UTC", "posix": "UTC0"},   # posix: what the board's own clock uses
     "pin_hash": None,                                # set on the site to require a PIN for changes
+    "recognition": "shazam_audd",  # who recognises songs: see RECOGNITION
     "after_music": "previous",  # when a song that interrupted a manual mode ends: "previous" (that mode) or "auto"
     "modes": [
         {"id": "normal", "name": "Normal", "kind": "normal", "brightness": 60, "music_interrupts": True, "widgets": [
@@ -39,6 +40,7 @@ DEFAULTS = {
     ],
 }
 AFTER_MUSIC = ("previous", "auto")
+RECOGNITION = ("shazam_audd", "shazam", "audd")  # AudD when Shazam is busy / Shazam only / AudD only
 ISRAEL_TZ = {"name": "Asia/Jerusalem", "posix": "IST-2IDT,M3.4.4/26,M10.5.0"}  # what files from before this field had
 
 
@@ -56,6 +58,7 @@ def normalize(s):
     s = copy.deepcopy(s)
     if isinstance(s, dict):
         s.setdefault("after_music", DEFAULTS["after_music"])
+        s.setdefault("recognition", DEFAULTS["recognition"])
         s.setdefault("timezone", dict(ISRAEL_TZ))
         s.setdefault("pin_hash", None)
         for m in s.get("modes", []) if isinstance(s.get("modes"), list) else []:
@@ -79,6 +82,8 @@ def validate(s):
             errors.append({"code": "bad_city"})
         if s["after_music"] not in AFTER_MUSIC:
             errors.append({"code": "bad_after_music"})
+        if s["recognition"] not in RECOGNITION:
+            errors.append({"code": "bad_recognition"})
         posix = s["timezone"]["posix"]
         if not isinstance(posix, str) or not posix or len(posix) > 47 or not (posix.isascii() and posix.isprintable()):
             errors.append({"code": "bad_timezone"})
@@ -218,6 +223,9 @@ def self_check():
     bad = copy.deepcopy(DEFAULTS)
     bad["after_music"] = "never"
     assert [e["code"] for e in validate(bad)] == ["bad_after_music"]
+    assert DEFAULTS["recognition"] == "shazam_audd" and normalize(old)["recognition"] == "shazam_audd"
+    bad["after_music"], bad["recognition"] = "auto", "x"
+    assert [e["code"] for e in validate(bad)] == ["bad_recognition"]
     bad = copy.deepcopy(DEFAULTS)
     bad["modes"][1]["music_interrupts"] = "yes"
     assert validate(bad) == [{"code": "bad_music_interrupts", "mode": "Music"}]

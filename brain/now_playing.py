@@ -66,11 +66,20 @@ def line_at(lyrics, seconds):
     return current, seconds - started, max(ends - started, 1), previous, max(previous_length, 1)
 
 
+def song_duration(deezer, lrclib):
+    """The song's length in seconds (Deezer's, else LRCLIB's), None if neither knows it."""
+    for hit in (deezer, lrclib):
+        if hit and (hit.get("duration") or 0) > 0:
+            return float(hit["duration"])
+    return None
+
+
 def fetch_song(artist, title):
-    """Downloads the cover and album name (Deezer) and synced lyrics (LRCLIB). Missing parts come back empty."""
-    song = {"artist": artist, "title": title, "album": "", "cover": None, "lyrics": []}
+    """Downloads the cover, album name and length (Deezer) and synced lyrics (LRCLIB). Missing parts come back empty."""
+    song = {"artist": artist, "title": title, "album": "", "cover": None, "lyrics": [], "duration": None}
     query = urllib.parse.urlencode({"q": f"{artist} {title}", "limit": 1})
     found = get_json(f"https://api.deezer.com/search?{query}").get("data", [])
+    lyrics_hit = None
     if found:
         song["album"] = found[0]["album"]["title"]
         with urllib.request.urlopen(found[0]["album"]["cover_small"], timeout=10) as reply:
@@ -79,7 +88,9 @@ def fetch_song(artist, title):
     for match in get_json(f"https://lrclib.net/api/search?{query}"):
         if match.get("syncedLyrics"):
             song["lyrics"] = parse_lrc(match["syncedLyrics"])
+            lyrics_hit = match
             break
+    song["duration"] = song_duration(found[0] if found else None, lyrics_hit)
     return song
 
 
@@ -230,6 +241,8 @@ def send_frame(picture, address):
 
 
 def self_check():
+    assert song_duration({"duration": 200}, None) == 200 and song_duration({}, {"duration": 181.5}) == 181.5
+    assert song_duration(None, None) is None and song_duration({"duration": 0}, None) is None
     assert to_rgb565(Image.new("RGB", (1, 1), (255, 0, 0))) == b"\x00\xf8"
     lyrics = parse_lrc("[00:01.00] one\n[00:03.50] two\nnot a lyric line\n[01:00.00] three")
     assert lyrics == [(1.0, "one"), (3.5, "two"), (60.0, "three")], lyrics
