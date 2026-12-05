@@ -5,7 +5,7 @@ Run:  .venv\\Scripts\\python check_all.py
 import importlib
 import sys
 
-MODULES = ["pixelfont", "now_playing", "listen", "recognize", "settings", "modes", "renderer", "sources", "board", "state", "server", "pin"]
+MODULES = ["pixelfont", "widgets", "now_playing", "listen", "recognize", "settings", "modes", "renderer", "sources", "board", "state", "server", "pin"]
 
 if __name__ == "__main__":
     failed = False

@@ -97,3 +97,8 @@ input[type="color"] { padding: 4px; min-height: var(--tap); }
 .toast.bad { background: var(--bad); color: #fff; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* iPhone: a time field keeps its own native width and pushed out of its grid column */
+.grid2 > *, .grid4 > * { min-width: 0; }
+.field input[type="time"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; text-align: center; }
+.field input[type="time"]::-webkit-date-and-time-value { text-align: center; }
+input[type="color"]:disabled { opacity: .35; }

@@ -170,9 +170,19 @@ function renderSelected() {
   });
   const options = [];
   const color = (label, key, fallback) => {
-    const input = el("input", { type: "color", value: wd.options[key] || fallback });
+    const auto = wd.options[key] === "auto";
+    const input = el("input", { type: "color", value: auto ? fallback : wd.options[key] || fallback, disabled: auto });
     input.oninput = () => { wd.options[key] = input.value; save(); };
     options.push(field(label, input));
+    if (!["title", "artist", "lyrics"].includes(wd.type)) return;
+    const row = switchRow((checked) => {  // the colour comes from the playing song's album cover
+      wd.options[key] = checked ? "auto" : input.value;
+      input.disabled = checked;
+      save();
+    });
+    row.text.textContent = t("editor.autoColor");
+    row.input.checked = auto;
+    options.push(row.el);
   };
   const check = (label, key, rerender) => {
     const row = switchRow((checked) => { wd.options[key] = checked; save(); if (rerender) renderSelected(); });

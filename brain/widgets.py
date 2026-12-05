@@ -1,4 +1,5 @@
 """Each widget draws itself into a picture the size of its box."""
+import colorsys
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -13,7 +14,8 @@ _advance, _w, _h, _dx, _dy, _rows = FONTS[0].glyphs["."]
 FONTS[0].glyphs["."] = (_advance, _w, _h, _dx, _dy, [0] * (_h - 2) + [0x20 << 24, 0])
 SAMPLE_SONG = {  # shown in the editor while nothing plays
     "artist": "Artist Name", "title": "Song Title", "album": "",
-    "cover": Image.radial_gradient("L").resize((32, 32)).convert("RGB"),
+    "cover": Image.merge("RGB", [Image.linear_gradient("L"), Image.linear_gradient("L").rotate(90),
+                                 Image.radial_gradient("L")]).resize((32, 32)),  # colourful: shows the cover colours
     "lyrics": [(0.0, "The lyrics appear here, line by line")],
 }
 
@@ -28,8 +30,53 @@ class Context:
     sample: bool = False       # editor preview: music widgets show SAMPLE_SONG when nothing plays
 
 
-def color(widget, default, key="color"):
+SLOTS = {"lyrics": 0, "title": 1, "artist": 2}  # which of the cover's colours each widget takes: lyrics the strongest
+_palettes = {}  # id(cover) -> (cover, its palette): worked out once per song, not once per frame
+
+
+def cover_palette(cover):
+    """3 colours from the cover, strongest first: frequent, saturated and bright colours win, each different
+    enough from the ones before; brightened for the LEDs. A cover without strong colours gives its best greys."""
+    if id(cover) in _palettes and _palettes[id(cover)][0] is cover:
+        return _palettes[id(cover)][1]
+    small = cover.convert("RGB").quantize(colors=16)
+    rgb = small.getpalette()
+    found = []
+    for count, i in small.getcolors():
+        h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in rgb[3 * i:3 * i + 3]))
+        found.append((count ** 0.5 * (0.1 + s) ** 1.5 * (0.3 + v), h, s, v))  # a small vivid patch beats a big grey one
+    found.sort(reverse=True)
+
+    def differs(a, b):
+        if a[2] > 0.25 and b[2] > 0.25:  # two real colours: by hue
+            return min(abs(a[1] - b[1]), 1 - abs(a[1] - b[1])) >= 0.1
+        return abs(a[3] - b[3]) >= 0.2 or abs(a[2] - b[2]) >= 0.25  # greys: by brightness
+    picked = []
+    for one in found:
+        if len(picked) < 3 and all(differs(one, p) for p in picked):
+            picked.append(one)
+    for one in found:  # not 3 different colours: then ones that differ in brightness, then anything
+        if len(picked) < 3 and one not in picked and all(abs(one[3] - p[3]) >= 0.2 for p in picked):
+            picked.append(one)
+    picked += [one for one in found if one not in picked][:3 - len(picked)]
+    while len(picked) < 3:  # a one-colour cover: darker shades of it
+        _, h, s, v = picked[-1]
+        picked.append((0, h, s, max(v - 0.3, 0)))
+    palette = [tuple(round(c * 255) for c in colorsys.hsv_to_rgb(h, s, 0.6 + 0.4 * v)) for _, h, s, v in picked]
+    if len(_palettes) > 50:
+        _palettes.clear()
+    _palettes[id(cover)] = (cover, palette)
+    return palette
+
+
+def color(widget, default, key="color", song=None):
+    """The widget's colour: its own, "auto" = its slot of the playing song's cover colours, else the default."""
     value = widget["options"].get(key)
+    if value == "auto":
+        cover = song and song.get("cover")
+        if cover is None:
+            return default
+        return cover_palette(cover)[SLOTS["artist"] if key == "artist_color" else SLOTS[widget["type"]]]
     if not value:
         return default
     value = value.lstrip("#")
@@ -95,11 +142,11 @@ def draw(widget, ctx):
         return box
     if kind == "title":
         return np.title_and_artist(song, w, h, with_artist=widget["options"].get("with_artist", False),
-                                   title_color=color(widget, np.TITLE_COLOR), artist_color=color(widget, np.ARTIST_COLOR, "artist_color"))
+                                   title_color=color(widget, np.TITLE_COLOR, song=song), artist_color=color(widget, np.ARTIST_COLOR, "artist_color", song))
     if kind == "artist":
-        return np.title_and_artist(song, w, h, with_title=False, artist_color=color(widget, np.ARTIST_COLOR))
+        return np.title_and_artist(song, w, h, with_title=False, artist_color=color(widget, np.ARTIST_COLOR, song=song))
     if kind == "lyrics":
-        return np.lyrics_panel(song, seconds, w, h, color(widget, np.LYRIC_COLOR))
+        return np.lyrics_panel(song, seconds, w, h, color(widget, np.LYRIC_COLOR, song=song))
     raise ValueError(f"unknown widget {kind}")
 
 
@@ -131,3 +178,28 @@ def stock(widget, ctx, w, h):
         rgb = color(widget, (255, 255, 255)) if row == symbol else trend
         box.paste(big_text(row, w, bottom - top, rgb), (0, top))
     return box
+
+
+def self_check():
+    import colorsys
+    hue = lambda rgb: colorsys.rgb_to_hsv(*(c / 255 for c in rgb))[0]
+    # a cover mostly red, some green, a little blue: lyrics get the strongest (red), then title, then artist
+    cover = Image.new("RGB", (32, 32), (200, 20, 20))
+    cover.paste((20, 180, 40), (0, 0, 32, 10))
+    cover.paste((30, 40, 210), (0, 0, 8, 8))
+    lyrics, title, artist = cover_palette(cover)
+    assert lyrics[0] > 200 and lyrics[1] < 80, lyrics                       # red, brightened for the LEDs
+    assert title[1] > title[0] and artist[2] > artist[0], (title, artist)    # green, then blue
+    assert len({lyrics, title, artist}) == 3
+    # a cover with no strong colour still gives 3 different colours (greys), not the manual ones
+    grey = Image.linear_gradient("L").resize((32, 32)).convert("RGB")
+    assert len(set(cover_palette(grey))) == 3
+    assert len(cover_palette(Image.new("RGB", (32, 32), (90, 90, 90)))) == 3  # one flat colour: no crash
+    # "auto" takes the widget's slot from the playing song's cover; without a cover, the manual default
+    song = {"cover": cover}
+    auto = lambda kind, key="color": color({"type": kind, "options": {key: "auto"}}, (1, 2, 3), key, song)
+    assert auto("lyrics") == lyrics and auto("title") == title and auto("artist") == artist
+    assert auto("title", "artist_color") == artist  # the artist line inside a title widget
+    assert color({"type": "lyrics", "options": {"color": "auto"}}, (1, 2, 3), "color", {"cover": None}) == (1, 2, 3)
+    assert color({"type": "lyrics", "options": {"color": "#ff0000"}}, (1, 2, 3), "color", song) == (255, 0, 0)
+    assert len(set(cover_palette(SAMPLE_SONG["cover"]))) == 3  # the editor's sample cover shows the effect
