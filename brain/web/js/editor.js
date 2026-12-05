@@ -193,6 +193,13 @@ function renderSelected() {
   if (wd.type in DEFAULT_COLORS) color(t(wd.type === "stock" ? "editor.symbolColor" : wd.type === "title" ? "editor.titleColor" : "editor.color"), "color", DEFAULT_COLORS[wd.type]);
   if (wd.type === "title") check(t("editor.withArtist"), "with_artist", true);
   if (wd.type === "title" && wd.options.with_artist) color(t("editor.artistColor"), "artist_color", DEFAULT_COLORS.artist);
+  if (wd.type === "lyrics") {  // how the sung part of the line is shown
+    const style = el("select", {}, ...["apple", "karaoke", "plain"].map((s) =>
+      el("option", { value: s, textContent: t("lyricStyle." + s), selected: (wd.options.style || "apple") === s })));
+    style.onchange = () => { wd.options.style = style.value; save(); renderSelected(); };
+    options.push(field(t("editor.lyricStyle"), style));
+    if (wd.options.style === "karaoke") color(t("editor.sungColor"), "sung_color", "#50c8ff");
+  }
   if (wd.type === "clock") check(t("editor.seconds"), "seconds");
   if (wd.type === "stock") {
     const input = el("input", { value: wd.options.symbol || "", dir: "ltr", autocapitalize: "characters", spellcheck: false });

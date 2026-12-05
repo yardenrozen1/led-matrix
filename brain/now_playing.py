@@ -190,22 +190,47 @@ LYRIC_STEP = LYRIC_FONT.height + 1  # distance between lyric rows
 LYRIC_COLOR = (255, 210, 80)
 
 
-def lyric_view(words, into_line, line_length, width=64, height=HEIGHT, color=LYRIC_COLOR):
-    """The lyrics box for one line; a line longer than the box rolls up smoothly while it is sung."""
+FILL_PER_CHAR = 0.15  # sung lyrics: the fill takes at most this long a letter (a line before a long pause stays lively)
+
+
+def sung_share(words, into_line, line_length):
+    """How much of the line is sung, 0-1. Only line start times are known (no word times): the fill is spread
+    over the line, done just before the next one."""
+    if not words:
+        return 1.0
+    fill = min(line_length * 0.95, max(1.5, len(words) * FILL_PER_CHAR))
+    return min(max(into_line / fill, 0.0), 1.0)
+
+
+def lyric_view(words, into_line, line_length, width=64, height=HEIGHT, color=LYRIC_COLOR, sung_color=None):
+    """The lyrics box for one line; a line longer than the box rolls up smoothly while it is sung.
+    With sung_color, the sung part of the line is drawn in it, pixel column by column (Hebrew from the right)."""
     rows = wrap(words or "", width - 1, LYRIC_FONT)
     tape = Image.new("RGB", (width, max(len(rows) * LYRIC_STEP, height)))
     draw_rows(tape, rows, 0, LYRIC_STEP, LYRIC_FONT, color)
+    if sung_color is not None:
+        lit = Image.new("RGB", tape.size)
+        draw_rows(lit, rows, 0, LYRIC_STEP, LYRIC_FONT, sung_color)
+        mask = Image.new("L", tape.size)
+        lengths = [LYRIC_FONT.textlength(get_display(row)) for row in rows]
+        left = sung_share(words, into_line, line_length) * sum(lengths)  # pixels of text still to light, row by row
+        for i, (row, length) in enumerate(zip(rows, lengths)):
+            part = min(max(left, 0), length)
+            x0 = width - part if is_hebrew(row) else 0
+            mask.paste(255, (int(x0), i * LYRIC_STEP, int(x0 + part) if not is_hebrew(row) else width, (i + 1) * LYRIC_STEP))
+            left -= length
+        tape.paste(lit, mask=mask)
     extra = max(len(rows) * LYRIC_STEP - (height + 1), 0)  # pixels hidden below the box
     scroll = round(extra * ease((into_line / line_length - 0.15) / 0.65))  # done by 80% of the line
     return tape.crop((0, scroll, width, scroll + height))
 
 
-def lyrics_panel(song, seconds, width=64, height=HEIGHT, color=LYRIC_COLOR):
+def lyrics_panel(song, seconds, width=64, height=HEIGHT, color=LYRIC_COLOR, sung_color=None):
     """The line being sung; a new line slides up and pushes the old one out."""
     words, into_line, line_length, previous, previous_length = line_at(song["lyrics"], seconds)
-    view = lyric_view(words, into_line, line_length, width, height, color)
+    view = lyric_view(words, into_line, line_length, width, height, color, sung_color)
     if into_line < SLIDE_SECONDS and previous is not None:
-        old = lyric_view(previous, previous_length, previous_length, width, height, color)
+        old = lyric_view(previous, previous_length, previous_length, width, height, color, sung_color)
         view = slide(old, view, into_line / SLIDE_SECONDS)
     return view
 
@@ -241,6 +266,22 @@ def send_frame(picture, address):
 
 
 def self_check():
+    # sung lyrics fill: spread over the line, but never slower than FILL_PER_CHAR seconds a letter
+    line = "abc" * 10  # 30 letters, line lasts 10 s: filled in 30 * 0.15 = 4.5 s
+    assert sung_share(line, 0, 10) == 0 and abs(sung_share(line, 2.25, 10) - 0.5) < 1e-9 and sung_share(line, 5, 10) == 1
+    assert abs(sung_share(line, 1, 2) - 1 / 1.9) < 1e-9  # a short line: done just before the next one
+    assert sung_share("", 0, 3) == 1
+    red, green = (255, 0, 0), (0, 255, 0)
+
+    def where(img, rgb):
+        return [x for x in range(img.width) for y in range(img.height) if img.getpixel((x, y)) == rgb]
+    half = lyric_view("HHHH", 0.3, 10, color=red, sung_color=green)  # 4 letters = 0.6 s to fill: half way
+    assert where(half, green) and where(half, red) and max(where(half, green)) < min(where(half, red))  # left to right
+    hebrew = lyric_view("שששש", 0.3, 10, color=red, sung_color=green)
+    assert min(where(hebrew, green)) > max(where(hebrew, red))  # Hebrew fills from the right
+    done = lyric_view("HHHH", 10, 10, color=red, sung_color=green)
+    assert where(done, green) and not where(done, red)  # a finished line (and the one sliding out) is all lit
+    assert not where(lyric_view("HHHH", 0.3, 10, color=red), green)  # without a sung colour: as before
     assert song_duration({"duration": 200}, None) == 200 and song_duration({}, {"duration": 181.5}) == 181.5
     assert song_duration(None, None) is None and song_duration({"duration": 0}, None) is None
     assert to_rgb565(Image.new("RGB", (1, 1), (255, 0, 0))) == b"\x00\xf8"

@@ -30,12 +30,12 @@ class Context:
     sample: bool = False       # editor preview: music widgets show SAMPLE_SONG when nothing plays
 
 
-SLOTS = {"lyrics": 0, "title": 1, "artist": 2}  # which of the cover's colours each widget takes: lyrics the strongest
+SLOTS = {"lyrics": 0, "title": 1, "artist": 2, "sung": 3}  # which of the cover's colours each takes: lyrics the strongest
 _palettes = {}  # id(cover) -> (cover, its palette): worked out once per song, not once per frame
 
 
 def cover_palette(cover):
-    """3 colours from the cover, strongest first: frequent, saturated and bright colours win, each different
+    """4 colours from the cover, strongest first (the 4th: sung karaoke lyrics): frequent, saturated and bright colours win, each different
     enough from the ones before; brightened for the LEDs. A cover without strong colours gives its best greys."""
     if id(cover) in _palettes and _palettes[id(cover)][0] is cover:
         return _palettes[id(cover)][1]
@@ -53,13 +53,13 @@ def cover_palette(cover):
         return abs(a[3] - b[3]) >= 0.2 or abs(a[2] - b[2]) >= 0.25  # greys: by brightness
     picked = []
     for one in found:
-        if len(picked) < 3 and all(differs(one, p) for p in picked):
+        if len(picked) < 4 and all(differs(one, p) for p in picked):
             picked.append(one)
     for one in found:  # not 3 different colours: then ones that differ in brightness, then anything
-        if len(picked) < 3 and one not in picked and all(abs(one[3] - p[3]) >= 0.2 for p in picked):
+        if len(picked) < 4 and one not in picked and all(abs(one[3] - p[3]) >= 0.2 for p in picked):
             picked.append(one)
-    picked += [one for one in found if one not in picked][:3 - len(picked)]
-    while len(picked) < 3:  # a one-colour cover: darker shades of it
+    picked += [one for one in found if one not in picked][:4 - len(picked)]
+    while len(picked) < 4:  # a one-colour cover: darker shades of it
         _, h, s, v = picked[-1]
         picked.append((0, h, s, max(v - 0.3, 0)))
     palette = [tuple(round(c * 255) for c in colorsys.hsv_to_rgb(h, s, 0.6 + 0.4 * v)) for _, h, s, v in picked]
@@ -76,11 +76,29 @@ def color(widget, default, key="color", song=None):
         cover = song and song.get("cover")
         if cover is None:
             return default
-        return cover_palette(cover)[SLOTS["artist"] if key == "artist_color" else SLOTS[widget["type"]]]
+        slot = {"artist_color": "artist", "sung_color": "sung"}.get(key, widget["type"])
+        return cover_palette(cover)[SLOTS[slot]]
     if not value:
         return default
     value = value.lstrip("#")
     return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+
+
+KARAOKE_SUNG = (80, 200, 255)  # the sung part in karaoke style, unless chosen
+
+
+def lyric_colors(widget, song):
+    """(colour of the line, colour of its sung part or None): "apple" (default) lights a dim line in its colour,
+    "karaoke" paints the sung part in a second colour, "plain" does not fill."""
+    base = color(widget, np.LYRIC_COLOR, song=song)
+    style = widget["options"].get("style", "apple")
+    if style == "plain":
+        return base, None
+    if style == "karaoke":
+        if widget["options"].get("sung_color") == "auto" and song and song.get("cover") is not None:
+            return base, next(c for c in cover_palette(song["cover"]) if c != base)  # the strongest one that differs
+        return base, color(widget, KARAOKE_SUNG, "sung_color", song)
+    return tuple(round(c * 0.3) for c in base), base
 
 
 def pick_font(h, rows=1):
@@ -146,7 +164,7 @@ def draw(widget, ctx):
     if kind == "artist":
         return np.title_and_artist(song, w, h, with_title=False, artist_color=color(widget, np.ARTIST_COLOR, song=song))
     if kind == "lyrics":
-        return np.lyrics_panel(song, seconds, w, h, color(widget, np.LYRIC_COLOR, song=song))
+        return np.lyrics_panel(song, seconds, w, h, *lyric_colors(widget, song))
     raise ValueError(f"unknown widget {kind}")
 
 
@@ -187,14 +205,14 @@ def self_check():
     cover = Image.new("RGB", (32, 32), (200, 20, 20))
     cover.paste((20, 180, 40), (0, 0, 32, 10))
     cover.paste((30, 40, 210), (0, 0, 8, 8))
-    lyrics, title, artist = cover_palette(cover)
+    lyrics, title, artist = cover_palette(cover)[:3]
     assert lyrics[0] > 200 and lyrics[1] < 80, lyrics                       # red, brightened for the LEDs
     assert title[1] > title[0] and artist[2] > artist[0], (title, artist)    # green, then blue
     assert len({lyrics, title, artist}) == 3
     # a cover with no strong colour still gives 3 different colours (greys), not the manual ones
     grey = Image.linear_gradient("L").resize((32, 32)).convert("RGB")
-    assert len(set(cover_palette(grey))) == 3
-    assert len(cover_palette(Image.new("RGB", (32, 32), (90, 90, 90)))) == 3  # one flat colour: no crash
+    assert len(set(cover_palette(grey))) == 4
+    assert len(cover_palette(Image.new("RGB", (32, 32), (90, 90, 90)))) == 4  # one flat colour: no crash
     # "auto" takes the widget's slot from the playing song's cover; without a cover, the manual default
     song = {"cover": cover}
     auto = lambda kind, key="color": color({"type": kind, "options": {key: "auto"}}, (1, 2, 3), key, song)
@@ -202,4 +220,13 @@ def self_check():
     assert auto("title", "artist_color") == artist  # the artist line inside a title widget
     assert color({"type": "lyrics", "options": {"color": "auto"}}, (1, 2, 3), "color", {"cover": None}) == (1, 2, 3)
     assert color({"type": "lyrics", "options": {"color": "#ff0000"}}, (1, 2, 3), "color", song) == (255, 0, 0)
-    assert len(set(cover_palette(SAMPLE_SONG["cover"]))) == 3  # the editor's sample cover shows the effect
+    assert len(set(cover_palette(SAMPLE_SONG["cover"]))) == 4  # the editor's sample cover shows the effect
+    # sung lyrics style: "apple" (default) = dim, then lit in the colour; "karaoke" = two colours; "plain" = as before
+    assert lyric_colors({"type": "lyrics", "options": {"color": "#c86464"}}, None) == ((60, 30, 30), (200, 100, 100))
+    assert lyric_colors({"type": "lyrics", "options": {"color": "#c86464", "style": "plain"}}, None) == ((200, 100, 100), None)
+    karaoke = {"type": "lyrics", "options": {"color": "#ffffff", "style": "karaoke", "sung_color": "#00ff00"}}
+    assert lyric_colors(karaoke, None) == ((255, 255, 255), (0, 255, 0))
+    karaoke["options"].update(color="auto", sung_color="auto")  # both from the cover: the strongest, then the 4th
+    assert lyric_colors(karaoke, song) == (cover_palette(cover)[0], cover_palette(cover)[1])  # never the same colour twice
+    karaoke["options"]["color"] = "#ffffff"
+    assert lyric_colors(karaoke, song) == ((255, 255, 255), cover_palette(cover)[0])  # the strongest cover colour

@@ -1,4 +1,5 @@
 """Draws the whole board picture for a mode: every widget at its place, in list order."""
+import copy
 import dataclasses
 from datetime import datetime
 
@@ -20,7 +21,10 @@ def self_check():
     song = {"artist": "Taylor Swift", "title": "The Fate of Ophelia", "album": "",
             "lyrics": now_playing.parse_lrc("[00:01.00] I heard you calling\n[00:05.00] on the megaphone"),
             "cover": Image.new("RGB", (32, 32), (200, 50, 50))}
-    music = settings.DEFAULTS["modes"][1]
+    music = copy.deepcopy(settings.DEFAULTS["modes"][1])
+    for w in music["widgets"]:
+        if w["type"] == "lyrics":
+            w["options"]["style"] = "plain"  # now_playing.render draws lyrics without the sung fill
     ctx = Context(now=datetime(2026, 12, 2, 12, 0), song=song, song_seconds=0, weather=None, stocks={}, sample=False)
     for t in (0.5, 1.2, 3.0, 5.3):  # includes moments in the middle of a slide
         ctx = dataclasses.replace(ctx, song_seconds=t)
