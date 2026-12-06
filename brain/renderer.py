@@ -3,7 +3,7 @@ import copy
 import dataclasses
 from datetime import datetime
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 import now_playing
 import party
@@ -20,8 +20,10 @@ def render_frame(s, mode, ctx):
     over_lights = False
     for widget in mode["widgets"]:
         img = draw(widget, ctx)
-        if over_lights and widget["type"] != "lights":  # text over a light show: its dark box stays see-through
-            picture.paste(img, (widget["x"], widget["y"]), img.convert("L").point(lambda v: 255 if v else 0))
+        if over_lights and widget["type"] != "lights":  # text over a light show: its dark box stays see-through,
+            mask = img.convert("L").point(lambda v: 255 if v else 0)  # with a thin dark outline so it stays readable
+            picture.paste((0, 0, 0), (widget["x"], widget["y"]), mask.filter(ImageFilter.MaxFilter(3)))
+            picture.paste(img, (widget["x"], widget["y"]), mask)
         else:
             picture.paste(img, (widget["x"], widget["y"]))
         over_lights = over_lights or widget["type"] == "lights"
@@ -106,3 +108,12 @@ def self_check():
     one = render_frame(settings.DEFAULTS, lyric, dataclasses.replace(ctx, song_seconds=3.0, music=dataclasses.replace(loud, flashes=1, flash_at=1.0)))
     two = render_frame(settings.DEFAULTS, lyric, dataclasses.replace(ctx, song_seconds=3.0, music=dataclasses.replace(loud, flashes=2, flash_at=1.0)))
     assert one.tobytes() != two.tobytes()
+    # text over the lights keeps a thin dark outline, so it stays readable when the flash is its own colour
+    yellow = settings.widget("l", "lights", 0, 0, 128, 32, style="colors", colors="custom", strength=100, **{"from": "#ffff00", "to": "#ffff00"})
+    word = settings.widget("c", "clock", 0, 0, 128, 32, color="#ffff00")
+    framed = render_frame(settings.DEFAULTS, {"id": "o", "kind": "extra", "brightness": 60, "widgets": [yellow, word]}, ctx)
+    text_only = draw(word, ctx)
+    edge = [(x, y) for x in range(1, 127) for y in range(1, 31) if text_only.getpixel((x, y)) == (0, 0, 0)
+            and any(text_only.getpixel((x + dx, y + dy)) != (0, 0, 0) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
+    assert edge and all(framed.getpixel(p) == (0, 0, 0) for p in edge)  # right around the letters: dark
+    assert framed.getpixel((0, 0)) != (0, 0, 0)                              # away from them: the lights

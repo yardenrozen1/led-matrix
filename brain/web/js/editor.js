@@ -5,7 +5,7 @@ import { boardSize, mode, on, save, store } from "./store.js";
 import { brightnessControl, el, percentSlider, switchRow } from "./ui.js";
 
 const TYPES = ["clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics", "lights"];
-const LIGHT_STYLES = ["spectrum", "wave", "pulse", "sparkles", "fire", "rainbow"];
+const LIGHT_STYLES = ["flash", "colors", "ripple", "chase", "split", "spectrum", "wave", "fire", "sparkles", "rainbow", "pulse"];
 const DEFAULT_COLORS = { clock: "#ffffff", date: "#00a0ff", weather: "#ffd250", stock: "#ffffff", title: "#ffffff", artist: "#78b4ff", lyrics: "#ffd250" };
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const newId = (prefix) => prefix + "-" + Math.random().toString(36).slice(2, 7);
@@ -210,7 +210,7 @@ function renderSelected() {
       s.onchange = () => { wd.options[key] = s.value; if (key === "colors" && s.value === "custom") Object.assign(wd.options, { from: wd.options.from || "#ff0080", to: wd.options.to || "#00c8ff" }); save(); renderSelected(); };
       options.push(field(label, s));
     };
-    select(t("lights.style"), "style", LIGHT_STYLES, "spectrum", "lights.style.");
+    select(t("lights.style"), "style", LIGHT_STYLES, "flash", "lights.style.");
     select(t("lights.colors"), "colors", ["cover", "rainbow", "custom"], "cover", "lights.colors.");
     if (wd.options.colors === "custom") {
       const pick = (label, key) => {
@@ -327,7 +327,7 @@ function renderSettings() {
 function addWidget(type) {
   const { w, h } = boardSize();
   const wd = { id: newId(type), type, x: 0, y: 0, w: Math.min(type === "cover" ? h : 40, w), h: Math.min(type === "cover" ? h : 16, h), options: {} };
-  if (type === "lights") Object.assign(wd, { w, h, options: { style: "spectrum" } });
+  if (type === "lights") Object.assign(wd, { w, h, options: { style: "flash", colors: "rainbow" } });
   if (type === "stock") wd.options.symbol = "AAPL";
   currentMode().widgets.push(wd);
   selected = wd.id;
@@ -342,11 +342,11 @@ function addMode(template = "empty") {
   if (template === "partySong") {  // the Music layout over a softly pulsing light show
     const music = store.settings.modes.find((x) => x.kind === "music") || { widgets: [] };
     Object.assign(m, { name: t("editor.add.partySong"), music_interrupts: false, party: { flash: 40, pulse: 0, color_cycle: "off", text_beat: true },
-      widgets: [{ id: newId("lights"), type: "lights", x: 0, y: 0, w, h, options: { style: "sparkles", strength: 50 } },
+      widgets: [{ id: newId("lights"), type: "lights", x: 0, y: 0, w, h, options: { style: "flash", strength: 30, colors: "rainbow" } },
         ...music.widgets.map((x) => ({ ...JSON.parse(JSON.stringify(x)), id: newId(x.type) }))] });
   } else if (template === "partyLights") {
     Object.assign(m, { name: t("editor.add.partyLights"), music_interrupts: false, party: { flash: 30, pulse: 0, color_cycle: "slow", text_beat: false },
-      widgets: [{ id: newId("lights"), type: "lights", x: 0, y: 0, w, h, options: { style: "spectrum", mirror: true } }] });
+      widgets: [{ id: newId("lights"), type: "lights", x: 0, y: 0, w, h, options: { style: "flash", strength: 80, colors: "rainbow" } }] });
   }
   store.settings.modes.push(m);
   current = m.id;
