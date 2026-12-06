@@ -6,15 +6,26 @@ from datetime import datetime
 from PIL import Image
 
 import now_playing
+import party
 import settings
 from widgets import Context, draw, pick_font
 
 
 def render_frame(s, mode, ctx):
+    ctx = dataclasses.replace(ctx, music=party.gated(mode, ctx.music))  # flash at 0: no beat bursts anywhere
+    p = party.options(mode)
+    if p and p["text_beat"]:
+        ctx = dataclasses.replace(ctx, shift=ctx.music.flashes)  # "auto" text colours step along on each beat
     picture = Image.new("RGB", settings.board_size(s))
+    over_lights = False
     for widget in mode["widgets"]:
-        picture.paste(draw(widget, ctx), (widget["x"], widget["y"]))
-    return picture
+        img = draw(widget, ctx)
+        if over_lights and widget["type"] != "lights":  # text over a light show: its dark box stays see-through
+            picture.paste(img, (widget["x"], widget["y"]), img.convert("L").point(lambda v: 255 if v else 0))
+        else:
+            picture.paste(img, (widget["x"], widget["y"]))
+        over_lights = over_lights or widget["type"] == "lights"
+    return party.apply(picture, mode, ctx.music, ctx.now.timestamp())
 
 
 def self_check():
@@ -66,3 +77,32 @@ def self_check():
     for c in (ctx, dataclasses.replace(ctx, song=None, sample=True, stocks={"AAPL": (190.5, -1.25)}, weather=-3.0),
               dataclasses.replace(ctx, song=None)):
         assert render_frame(big, every, c).size == (128, 64)
+    # party: text over a lights background keeps the lights where the text is dark
+    import beat
+    rainbow = settings.widget("l", "lights", 0, 0, 128, 32, style="rainbow")
+    clock = settings.widget("c", "clock", 0, 0, 128, 32)
+    show = {"id": "p", "kind": "extra", "brightness": 60, "widgets": [rainbow, clock]}
+    under = render_frame(settings.DEFAULTS, {**show, "widgets": [rainbow]}, ctx)
+    both = render_frame(settings.DEFAULTS, show, ctx)
+    assert both.getpixel((0, 0)) == under.getpixel((0, 0)) != (0, 0, 0)        # the corner: lights, not a black box
+    assert both.tobytes() != under.tobytes()                                     # and the clock on top
+    # the mode's party effects run on the finished frame; flash 0 (the Board screen's off switch) stops beat bursts
+    loud = beat.Music(0.8, (0.6,) * 8, ctx.now.timestamp() - 0.02, ctx.now.timestamp() - 0.02, 120.0, 3)
+    beat_ctx = dataclasses.replace(ctx, music=loud)
+    flashing = {**show, "party": {"flash": 80}}
+    assert sum(sum(p) for p in render_frame(settings.DEFAULTS, flashing, beat_ctx).get_flattened_data()) > \
+        sum(sum(p) for p in render_frame(settings.DEFAULTS, show, beat_ctx).get_flattened_data())
+    pulse = {**show, "widgets": [settings.widget("l", "lights", 0, 0, 128, 32, style="pulse")]}
+    calm_pulse = render_frame(settings.DEFAULTS, {**pulse, "party": {"flash": 0}}, beat_ctx)
+    assert calm_pulse.tobytes() == render_frame(settings.DEFAULTS, {**pulse, "party": {"flash": 0}},
+                                                 dataclasses.replace(beat_ctx, music=dataclasses.replace(loud, flash_at=0.0, flashes=0))).tobytes()
+    # text on the beat: auto colours move one cover colour along on each gated beat
+    lyric = {"id": "t", "kind": "extra", "brightness": 60, "party": {"flash": 0, "text_beat": True},
+             "widgets": [settings.widget("y", "lyrics", 0, 0, 128, 32, color="auto", style="plain")]}
+    one = render_frame(settings.DEFAULTS, lyric, dataclasses.replace(ctx, song_seconds=3.0, music=dataclasses.replace(loud, flashes=1)))
+    two = render_frame(settings.DEFAULTS, lyric, dataclasses.replace(ctx, song_seconds=3.0, music=dataclasses.replace(loud, flashes=2)))
+    assert one.tobytes() == two.tobytes()  # flash at 0: no beat colour changes either
+    lyric["party"]["flash"] = 40
+    one = render_frame(settings.DEFAULTS, lyric, dataclasses.replace(ctx, song_seconds=3.0, music=dataclasses.replace(loud, flashes=1, flash_at=1.0)))
+    two = render_frame(settings.DEFAULTS, lyric, dataclasses.replace(ctx, song_seconds=3.0, music=dataclasses.replace(loud, flashes=2, flash_at=1.0)))
+    assert one.tobytes() != two.tobytes()

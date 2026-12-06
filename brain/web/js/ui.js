@@ -61,3 +61,13 @@ export function switchRow(onChange) {
   const row = el("label", { className: "row switch-row" }, el("span", {}, text, hint), el("span", { className: "switch" }, input, el("span")));
   return { el: row, input, text, hint };
 }
+
+/** A labelled slider with its number, for percentages (party strength, speed, flash). onChange gets the number. */
+export function percentSlider(label, value, onChange, min = 0, max = 100) {
+  const out = el("output", { className: "pct-out", dir: "ltr", textContent: value + "%" });
+  const range = el("input", { type: "range", min, max, step: 1, value });
+  range.setAttribute("aria-label", label);
+  range.oninput = () => { out.textContent = range.value + "%"; onChange(Number(range.value)); };
+  const root = el("label", { className: "field" }, el("span", { className: "pct-head" }, el("span", { textContent: label }), out), range);
+  return { el: root, set: (v) => { if (document.activeElement !== range) { range.value = v; out.textContent = v + "%"; } } };
+}

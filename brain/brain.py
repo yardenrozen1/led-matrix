@@ -48,7 +48,7 @@ def frame(state):
     mode = modes.active_mode(state.settings, now, modes.song_key(playing), state.manual, state.manual_song)
     ctx = Context(now=now, song=playing["song"] if playing else None,
                   song_seconds=time.time() - playing["zero"] if playing else 0.0,
-                  weather=state.weather, stocks=state.stocks)
+                  weather=state.weather, stocks=state.stocks, music=state.music)
     return renderer.render_frame(state.settings, mode, ctx), mode
 
 

@@ -5,6 +5,8 @@ from datetime import datetime
 
 from PIL import Image
 
+import beat
+import lights
 import now_playing as np
 from pixelfont import PixelFont
 
@@ -28,6 +30,8 @@ class Context:
     weather: float | None      # degrees C
     stocks: dict               # symbol -> (price, change %)
     sample: bool = False       # editor preview: music widgets show SAMPLE_SONG when nothing plays
+    music: beat.Music = beat.CALM  # what the microphone hears: the party lights follow it
+    shift: int = 0             # party "text on the beat": "auto" colours move this many cover colours along
 
 
 SLOTS = {"lyrics": 0, "title": 1, "artist": 2, "sung": 3}  # which of the cover's colours each takes: lyrics the strongest
@@ -69,7 +73,7 @@ def cover_palette(cover):
     return palette
 
 
-def color(widget, default, key="color", song=None):
+def color(widget, default, key="color", song=None, shift=0):
     """The widget's colour: its own, "auto" = its slot of the playing song's cover colours, else the default."""
     value = widget["options"].get(key)
     if value == "auto":
@@ -77,7 +81,7 @@ def color(widget, default, key="color", song=None):
         if cover is None:
             return default
         slot = {"artist_color": "artist", "sung_color": "sung"}.get(key, widget["type"])
-        return cover_palette(cover)[SLOTS[slot]]
+        return cover_palette(cover)[(SLOTS[slot] + shift) % 3 if SLOTS[slot] < 3 else SLOTS[slot]]
     if not value:
         return default
     value = value.lstrip("#")
@@ -87,10 +91,10 @@ def color(widget, default, key="color", song=None):
 KARAOKE_SUNG = (80, 200, 255)  # the sung part in karaoke style, unless chosen
 
 
-def lyric_colors(widget, song):
+def lyric_colors(widget, song, shift=0):
     """(colour of the line, colour of its sung part or None): "apple" (default) lights a dim line in its colour,
     "karaoke" paints the sung part in a second colour, "plain" does not fill."""
-    base = color(widget, np.LYRIC_COLOR, song=song)
+    base = color(widget, np.LYRIC_COLOR, song=song, shift=shift)
     style = widget["options"].get("style", "apple")
     if style == "plain":
         return base, None
@@ -137,6 +141,9 @@ def draw(widget, ctx):
     w, h, kind = widget["w"], widget["h"], widget["type"]
     song = ctx.song or (SAMPLE_SONG if ctx.sample else None)
     seconds = ctx.song_seconds if ctx.song else 1.0
+    if kind == "lights":
+        palette = cover_palette(song["cover"])[:3] if song and song.get("cover") is not None else None
+        return lights.draw(widget["options"], ctx.music, w, h, ctx.now.timestamp(), palette)
     if kind == "clock":
         text = ctx.now.strftime("%H:%M:%S" if widget["options"].get("seconds") else "%H:%M")
         return big_text(text, w, h, color(widget, (255, 255, 255)))
@@ -160,11 +167,12 @@ def draw(widget, ctx):
         return box
     if kind == "title":
         return np.title_and_artist(song, w, h, with_artist=widget["options"].get("with_artist", False),
-                                   title_color=color(widget, np.TITLE_COLOR, song=song), artist_color=color(widget, np.ARTIST_COLOR, "artist_color", song))
+                                   title_color=color(widget, np.TITLE_COLOR, song=song, shift=ctx.shift),
+                                   artist_color=color(widget, np.ARTIST_COLOR, "artist_color", song, ctx.shift))
     if kind == "artist":
-        return np.title_and_artist(song, w, h, with_title=False, artist_color=color(widget, np.ARTIST_COLOR, song=song))
+        return np.title_and_artist(song, w, h, with_title=False, artist_color=color(widget, np.ARTIST_COLOR, song=song, shift=ctx.shift))
     if kind == "lyrics":
-        return np.lyrics_panel(song, seconds, w, h, *lyric_colors(widget, song))
+        return np.lyrics_panel(song, seconds, w, h, *lyric_colors(widget, song, ctx.shift))
     raise ValueError(f"unknown widget {kind}")
 
 

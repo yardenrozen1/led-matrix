@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 
 PATH = Path(__file__).parent / "settings.json"
-WIDGET_TYPES = ("clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics")
+WIDGET_TYPES = ("clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics", "lights")
 PANEL_SIZES = (16, 32, 64, 128)
 
 
@@ -67,6 +67,28 @@ def normalize(s):
     return s
 
 
+HEX = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def lights_ok(o):
+    """The party lights widget's options (see lights.py); every one has a default."""
+    import lights
+    number = lambda key, low, high, default: isinstance(o.get(key, default), (int, float)) and low <= o.get(key, default) <= high
+    return (o.get("style", "spectrum") in lights.STYLES and o.get("colors", "cover") in lights.COLORS
+            and number("speed", 25, 200, 100) and number("strength", 0, 100, 70) and isinstance(o.get("mirror", False), bool)
+            and (o.get("colors") != "custom" or all(isinstance(o.get(k), str) and HEX.fullmatch(o[k]) for k in ("from", "to"))))
+
+
+def party_ok(p):
+    """A mode's party effects (see party.py); every one has a default."""
+    import party
+    if not isinstance(p, dict):
+        return False
+    number = lambda key: isinstance(p.get(key, 0), (int, float)) and 0 <= p.get(key, 0) <= 100
+    return (number("flash") and number("pulse") and p.get("color_cycle", "off") in party.CYCLES
+            and isinstance(p.get("text_beat", False), bool))
+
+
 def validate(s):
     """Problems as codes the site translates ({"code": ..., plus details}); empty list = the settings are fine."""
     errors = []
@@ -108,6 +130,8 @@ def validate(s):
                     errors.append({"code": "bad_time", "mode": name})
                 if not m.get("days") or not all(d in range(7) for d in m["days"]):
                     errors.append({"code": "no_days", "mode": name})
+            if "party" in m and not party_ok(m["party"]):
+                errors.append({"code": "bad_party", "mode": name})
             widget_ids = [w["id"] for w in m["widgets"]]
             if len(set(widget_ids)) != len(widget_ids):
                 errors.append({"code": "duplicate_widget", "mode": name})
@@ -116,6 +140,8 @@ def validate(s):
                     errors.append({"code": "widget_no_options", "mode": name})
                 if w["type"] not in WIDGET_TYPES:
                     errors.append({"code": "unknown_widget", "mode": name, "type": w["type"]})
+                if w["type"] == "lights" and isinstance(w.get("options"), dict) and not lights_ok(w["options"]):
+                    errors.append({"code": "bad_lights", "mode": name})
                 if w["w"] < 4 or w["h"] < 4:
                     errors.append({"code": "widget_too_small", "mode": name})
                 if w["x"] < 0 or w["y"] < 0 or w["x"] + w["w"] > width or w["y"] + w["h"] > height:
@@ -223,6 +249,26 @@ def self_check():
     bad = copy.deepcopy(DEFAULTS)
     bad["after_music"] = "never"
     assert [e["code"] for e in validate(bad)] == ["bad_after_music"]
+    # the party lights widget: its options are checked
+    def with_lights(**options):
+        s = copy.deepcopy(DEFAULTS)
+        s["modes"][0]["widgets"].append(widget("l", "lights", 0, 0, 128, 32, **options))
+        return [e["code"] for e in validate(s)]
+    assert with_lights(style="fire", colors="custom", speed=150, strength=40, mirror=True, **{"from": "#ff0000", "to": "#00ff00"}) == []
+    assert with_lights() == []  # everything has a default
+    no_options = copy.deepcopy(DEFAULTS)
+    no_options["modes"][0]["widgets"].append({"id": "l", "type": "lights", "x": 0, "y": 0, "w": 8, "h": 8, "options": ["x"]})
+    assert "widget_no_options" in [e["code"] for e in validate(no_options)]  # an error, not a crash
+    for wrong in ({"style": "disco"}, {"speed": 300}, {"strength": -1}, {"colors": "custom"}, {"colors": "custom", "from": "red", "to": "#00ff00"}):
+        assert with_lights(**wrong) == ["bad_lights"], wrong
+    # a mode's party effects are checked; a mode without them is fine
+    def with_party(party):
+        s = copy.deepcopy(DEFAULTS)
+        s["modes"][0]["party"] = party
+        return [e["code"] for e in validate(s)]
+    assert with_party({"flash": 40, "pulse": 20, "color_cycle": "beat", "text_beat": True}) == [] and with_party({}) == []
+    for wrong in ({"flash": 120}, {"pulse": -5}, {"color_cycle": "fast"}, {"text_beat": "yes"}, "loud"):
+        assert with_party(wrong) == ["bad_party"], wrong
     assert DEFAULTS["recognition"] == "shazam_audd" and normalize(old)["recognition"] == "shazam_audd"
     bad["after_music"], bad["recognition"] = "auto", "x"
     assert [e["code"] for e in validate(bad)] == ["bad_recognition"]

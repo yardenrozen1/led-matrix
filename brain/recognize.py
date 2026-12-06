@@ -106,15 +106,17 @@ def identify_audd(wav, started, key):
     return parse_audd(reply.json(), started)
 
 
-CHUNK = RATE // 2  # samples per chunk: half a second
+BLOCK = RATE // 32  # samples per block: about 31 ms, small enough to catch each beat
+PER_SECOND = RATE // BLOCK
 
 
 class Microphone:
     """Records all the time and keeps the last `keep` seconds, so a clip can be asked about at any moment
-    without waiting for a fresh recording."""
+    without waiting for a fresh recording. Each small block also goes to on_block(samples, time) (the beat listener)."""
 
-    def __init__(self, keep=15, stream=True):
-        self.chunks = collections.deque(maxlen=keep * 2)  # (time.time() when the chunk ended, bytes)
+    def __init__(self, keep=15, stream=True, on_block=None):
+        self.chunks = collections.deque(maxlen=keep * PER_SECOND)  # (time.time() when the block ended, bytes)
+        self.on_block = on_block
         self.stream = None
         if stream:
             self.start()
@@ -122,11 +124,19 @@ class Microphone:
     def start(self):
         if self.stream:
             self.stream.close()
-        self.stream = sounddevice.RawInputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK, callback=self.on_audio)
+        self.stream = sounddevice.RawInputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=BLOCK, callback=self.on_audio)
         self.stream.start()
 
     def on_audio(self, data, frames, time_info, status):
-        self.chunks.append((time.time(), bytes(data)))
+        at, samples = time.time(), bytes(data)
+        self.chunks.append((at, samples))
+        if self.on_block:
+            try:
+                self.on_block(samples, at)
+            except Exception as error:  # the party lights must never stop the recording; said once, not 32 times a second
+                if not getattr(self, "beat_failed", False):
+                    print("beat listener failed:", error)
+                    self.beat_failed = True
 
     def stalled(self):
         """True if no sound arrived for 3 s (the device failed or was unplugged)."""
@@ -134,7 +144,7 @@ class Microphone:
 
     def last(self, seconds):
         """(wav, time.time() when the clip began) of the newest `seconds`, or None if not recorded yet."""
-        need = int(seconds * 2)
+        need = int(seconds * PER_SECOND)
         chunks = list(self.chunks)[-need:]
         if len(chunks) < need:
             return None
@@ -142,9 +152,10 @@ class Microphone:
 
     def levels(self, seconds):
         """Average loudness (0-100) of each half second, oldest first."""
+        blocks = list(self.chunks)[-int(seconds * PER_SECOND):]
         out = []
-        for _, chunk in list(self.chunks)[-int(seconds * 2):]:
-            values = array.array("h", chunk)
+        for i in range(len(blocks) % (PER_SECOND // 2), len(blocks), PER_SECOND // 2):  # whole half seconds only
+            values = array.array("h", b"".join(c for _, c in blocks[i:i + PER_SECOND // 2]))
             out.append((sum(v * v for v in values) / len(values)) ** 0.5 / 327.68 if values else 0.0)
         return out
 
@@ -178,12 +189,16 @@ def self_check():
         assert "902" in str(error)
     assert audd_key(Path("no-such-key-file.txt")) is None
     assert parse_audd({"status": "error", "error": {"error_code": 300, "error_message": "fingerprint"}}, time.time()) is None
-    # the always-on microphone, fed by hand: half-second chunks, newest last
-    mic = Microphone(stream=False)
+    # the always-on microphone, fed by hand in small blocks (as the sound card delivers them), newest last
+    heard = []
+    mic = Microphone(stream=False, on_block=lambda samples, at: heard.append(len(samples)))
     assert mic.last(5) is None  # not enough sound yet
     quiet, loud = bytes(RATE), array.array("h", [3277, -3277] * (RATE // 4)).tobytes()  # 0.5 s each
     for i in range(12):
-        mic.on_audio(quiet if i < 6 else loud, RATE // 2, None, None)
+        half = quiet if i < 6 else loud
+        for b in range(0, len(half), BLOCK * 2):
+            mic.on_audio(half[b:b + BLOCK * 2], BLOCK, None, None)
+    assert len(heard) == 12 * 16 and heard[0] == BLOCK * 2  # every block also goes to the beat listener
     wav, started = mic.last(5)
     with wave.open(io.BytesIO(wav)) as w:
         assert w.getnframes() == RATE * 5

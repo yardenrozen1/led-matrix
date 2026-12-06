@@ -2,9 +2,10 @@
 import { ICONS } from "./icons.js";
 import { t } from "./i18n.js";
 import { boardSize, mode, on, save, store } from "./store.js";
-import { brightnessControl, el, switchRow } from "./ui.js";
+import { brightnessControl, el, percentSlider, switchRow } from "./ui.js";
 
-const TYPES = ["clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics"];
+const TYPES = ["clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics", "lights"];
+const LIGHT_STYLES = ["spectrum", "wave", "pulse", "sparkles", "fire", "rainbow"];
 const DEFAULT_COLORS = { clock: "#ffffff", date: "#00a0ff", weather: "#ffd250", stock: "#ffffff", title: "#ffffff", artist: "#78b4ff", lyrics: "#ffd250" };
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const newId = (prefix) => prefix + "-" + Math.random().toString(36).slice(2, 7);
@@ -29,10 +30,11 @@ export function mount(node) {
   parts.selected = el("div", { className: "plate" });
   parts.settings = el("div", { className: "plate" });
   parts.modesTitle = el("h2");
+  parts.addMenu = el("div", { className: "seg stack", hidden: true });
   parts.addTitle = el("h2");
 
   root.append(
-    el("div", { className: "plate" }, parts.modesTitle, parts.tabs),
+    el("div", { className: "plate" }, parts.modesTitle, parts.tabs, parts.addMenu),
     el("div", { className: "plate" },
       el("div", { className: "stage-frame" }, parts.stage),
       parts.caption,
@@ -63,7 +65,9 @@ function render() {
 
 function renderTabs() {
   parts.modesTitle.textContent = t("editor.modes");
-  const add = el("button", { type: "button", innerHTML: ICONS.plus, onclick: addMode });
+  const add = el("button", { type: "button", innerHTML: ICONS.plus, onclick: () => { parts.addMenu.hidden = !parts.addMenu.hidden; } });
+  parts.addMenu.replaceChildren(...["empty", "partySong", "partyLights"].map((kind) =>
+    el("button", { type: "button", textContent: t("editor.add." + kind), onclick: () => { parts.addMenu.hidden = true; addMode(kind); } })));
   add.setAttribute("aria-label", t("editor.addMode"));
   parts.tabs.replaceChildren(...store.settings.modes.map((m) => {
     const b = el("button", { type: "button" }, el("span", { textContent: m.name }));
@@ -200,6 +204,26 @@ function renderSelected() {
     options.push(field(t("editor.lyricStyle"), style));
     if (wd.options.style === "karaoke") color(t("editor.sungColor"), "sung_color", "#50c8ff");
   }
+  if (wd.type === "lights") {
+    const select = (label, key, values, fallback, prefix) => {
+      const s = el("select", {}, ...values.map((v) => el("option", { value: v, textContent: t(prefix + v), selected: (wd.options[key] || fallback) === v })));
+      s.onchange = () => { wd.options[key] = s.value; if (key === "colors" && s.value === "custom") Object.assign(wd.options, { from: wd.options.from || "#ff0080", to: wd.options.to || "#00c8ff" }); save(); renderSelected(); };
+      options.push(field(label, s));
+    };
+    select(t("lights.style"), "style", LIGHT_STYLES, "spectrum", "lights.style.");
+    select(t("lights.colors"), "colors", ["cover", "rainbow", "custom"], "cover", "lights.colors.");
+    if (wd.options.colors === "custom") {
+      const pick = (label, key) => {
+        const input = el("input", { type: "color", value: wd.options[key] });
+        input.oninput = () => { wd.options[key] = input.value; save(); };
+        return field(label, input);
+      };
+      options.push(el("div", { className: "grid2" }, pick(t("lights.from"), "from"), pick(t("lights.to"), "to")));
+    }
+    options.push(percentSlider(t("lights.speed"), wd.options.speed ?? 100, (v) => { wd.options.speed = v; save(); }, 25, 200).el);
+    options.push(percentSlider(t("lights.strength"), wd.options.strength ?? 70, (v) => { wd.options.strength = v; save(); }).el);
+    check(t("lights.mirror"), "mirror");
+  }
   if (wd.type === "clock") check(t("editor.seconds"), "seconds");
   if (wd.type === "stock") {
     const input = el("input", { value: wd.options.symbol || "", dir: "ltr", autocapitalize: "characters", spellcheck: false });
@@ -264,6 +288,30 @@ function renderSettings() {
     sw.input.checked = m.music_interrupts !== false;
     items.push(sw.el);
   }
+  const partyOn = switchRow((checked) => {
+    if (checked) m.party = { flash: 40, pulse: 0, color_cycle: "off", text_beat: false };
+    else delete m.party;
+    renderSettings();
+    save();
+  });
+  partyOn.text.textContent = t("party.title");
+  partyOn.hint.textContent = t("party.hint");
+  partyOn.input.checked = !!m.party;
+  items.push(partyOn.el);
+  if (m.party) {
+    const p = m.party;
+    items.push(percentSlider(t("party.flash"), p.flash ?? 40, (v) => { p.flash = v; save(); }).el,
+      el("p", { className: "hint", textContent: t("party.flash.hint") }));
+    const cycle = el("select", {}, ...["off", "slow", "beat"].map((v) => el("option", { value: v, textContent: t("party.cycle." + v), selected: (p.color_cycle || "off") === v })));
+    cycle.onchange = () => { p.color_cycle = cycle.value; save(); };
+    items.push(field(t("party.cycle"), cycle));
+    items.push(percentSlider(t("party.pulse"), p.pulse ?? 0, (v) => { p.pulse = v; save(); }).el);
+    const textBeat = switchRow((checked) => { p.text_beat = checked; save(); });
+    textBeat.text.textContent = t("party.textBeat");
+    textBeat.hint.textContent = t("party.textBeat.hint");
+    textBeat.input.checked = !!p.text_beat;
+    items.push(textBeat.el);
+  }
   if (!fixed) {
     items.push(el("div", { className: "row" }, el("button", { type: "button", className: "btn danger", onclick: () => {
       if (!confirm(t("editor.confirmDelete", { mode: m.name }))) return;
@@ -279,6 +327,7 @@ function renderSettings() {
 function addWidget(type) {
   const { w, h } = boardSize();
   const wd = { id: newId(type), type, x: 0, y: 0, w: Math.min(type === "cover" ? h : 40, w), h: Math.min(type === "cover" ? h : 16, h), options: {} };
+  if (type === "lights") Object.assign(wd, { w, h, options: { style: "spectrum" } });
   if (type === "stock") wd.options.symbol = "AAPL";
   currentMode().widgets.push(wd);
   selected = wd.id;
@@ -287,8 +336,18 @@ function addWidget(type) {
   parts.selected.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-function addMode() {
+function addMode(template = "empty") {
   const m = { id: newId("mode"), name: t("editor.newMode"), kind: "extra", brightness: 60, music_interrupts: true, widgets: [] };
+  const { w, h } = boardSize();
+  if (template === "partySong") {  // the Music layout over a softly pulsing light show
+    const music = store.settings.modes.find((x) => x.kind === "music") || { widgets: [] };
+    Object.assign(m, { name: t("editor.add.partySong"), music_interrupts: false, party: { flash: 40, pulse: 0, color_cycle: "off", text_beat: true },
+      widgets: [{ id: newId("lights"), type: "lights", x: 0, y: 0, w, h, options: { style: "sparkles", strength: 50 } },
+        ...music.widgets.map((x) => ({ ...JSON.parse(JSON.stringify(x)), id: newId(x.type) }))] });
+  } else if (template === "partyLights") {
+    Object.assign(m, { name: t("editor.add.partyLights"), music_interrupts: false, party: { flash: 30, pulse: 0, color_cycle: "slow", text_beat: false },
+      widgets: [{ id: newId("lights"), type: "lights", x: 0, y: 0, w, h, options: { style: "spectrum", mirror: true } }] });
+  }
   store.settings.modes.push(m);
   current = m.id;
   selected = null;

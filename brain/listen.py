@@ -7,6 +7,7 @@ import time
 import httpx
 from shazamio.exceptions import RateLimited
 
+import beat
 import now_playing
 import recognize
 
@@ -172,7 +173,7 @@ def listen_forever(state):
             if mic is None or mic.stalled():
                 if mic is not None:
                     print("microphone stopped: opening it again")
-                mic = recognize.Microphone()
+                mic = recognize.Microphone(on_block=beat.Tracker(state).feed)  # the party effects hear the beat
                 time.sleep(CLIP)
                 continue
             now = time.time()

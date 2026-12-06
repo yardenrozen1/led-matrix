@@ -24,6 +24,8 @@ You lay out every screen from a website on your phone.
   - Per mode, you choose whether a new song interrupts it, and what comes back when the song ends.
 - **Widgets:** clock, date, weather, stock, album cover, song title, artist, lyrics. Drag and resize them on the live preview; each one has its own colour.
 - **Panels:** any number of same-sized HUB75 panels (16 to 128 pixels a side). Changing the size refits every layout, and the change can be undone.
+- **Party mode:** the board follows the beat it hears in the room. A light-show widget (spectrum, wave, pulse, sparkles, fire, rainbow) with cover, rainbow or your own colours, and per-mode party effects (flash on the beat, colour change, breathing, text colours on the beat). Two ready-made party modes; flashing is never faster than 3 a second and can be turned down from the Board screen.
+- **Lyrics:** light up as they are sung (like Apple Music), karaoke in two colours, or plain; title, artist and lyrics can take their colours from the album cover.
 - **Site:** English and Hebrew, light and dark, works on a phone. Optional PIN.
 
 <p>

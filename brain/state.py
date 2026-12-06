@@ -3,6 +3,7 @@ import copy
 import threading
 from pathlib import Path
 
+import beat
 import settings
 
 
@@ -23,6 +24,7 @@ class State:
         self.board_ok = False
         self.weather = None
         self.stocks = {}
+        self.music = beat.CALM     # what the microphone hears now (beat.Music), for the party effects
 
     def update_settings(self, new):
         """Validates and saves; returns Hebrew errors (empty = done)."""

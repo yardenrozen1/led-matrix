@@ -102,3 +102,4 @@ input[type="color"] { padding: 4px; min-height: var(--tap); }
 .field input[type="time"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; text-align: center; }
 .field input[type="time"]::-webkit-date-and-time-value { text-align: center; }
 input[type="color"]:disabled { opacity: .35; }
+.pct-head { display: flex; justify-content: space-between; } .pct-out { font-weight: 600; color: var(--ink); }
