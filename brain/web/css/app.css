@@ -8,7 +8,7 @@ body {
 }
 ::selection { background: var(--lamp); color: var(--lamp-ink); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 h1, h2, h3 { margin: 0; line-height: 1.2; }
 
@@ -24,7 +24,7 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
 .lamp.bad { background: var(--bad); }
 
 main { max-width: 720px; margin: 0 auto; padding: 0 var(--sp-4) var(--sp-5); }
-.screen { display: grid; gap: var(--sp-3); }
+.screen { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }  /* a long row scrolls inside, not the page */
 
 /* a machined plate */
 .plate { background: var(--plate); border-radius: var(--radius); box-shadow: var(--shadow); padding: var(--sp-4); }
@@ -64,10 +64,11 @@ main { max-width: 720px; margin: 0 auto; padding: 0 var(--sp-4) var(--sp-5); }
 
 /* fields */
 label.field { display: grid; gap: var(--sp-1); font-size: var(--fs-s); color: var(--ink-2); }
-.field input, .field select, .search-row input {
+.field input, .field select, .field textarea, .search-row input {
   min-height: var(--tap); padding: 0 var(--sp-3); border: 1px solid var(--rule); border-radius: var(--radius);
   background: var(--plate-hi); color: var(--ink); font-size: var(--fs-m); width: 100%;
 }
+.field textarea { padding: var(--sp-2) var(--sp-3); resize: vertical; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); }
 input[type="range"] { width: 100%; accent-color: var(--lamp); height: 32px; }

@@ -1,6 +1,6 @@
 """Reads a BDF pixel font (e.g. fonts/6x10.bdf) and draws text with it, any Unicode letter included.
 Pillow's own BDF support keeps only 256 characters, which leaves out Hebrew."""
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 
 class PixelFont:
@@ -59,6 +59,25 @@ class PixelFont:
             x += advance
 
 
+class TrueTypeFont:
+    """A computer font (e.g. C:/Windows/Fonts/arial.ttf) drawn pixel-sharp, with PixelFont's methods.
+    height is the ink from the tallest letter to the lowest tail, so rows sit as tight as PixelFont's."""
+    SAMPLE = "Hbdfghjklpqy0123456789לךןףץק"  # no accents or "|": they would push every row apart
+
+    def __init__(self, path, size):
+        self.font = ImageFont.truetype(str(path), size)
+        _, self.top, _, bottom = self.font.getbbox(self.SAMPLE)
+        self.height = bottom - self.top
+
+    def textlength(self, text):
+        return round(self.font.getlength(text))
+
+    def draw(self, image, xy, text, color):
+        drawing = ImageDraw.Draw(image)
+        drawing.fontmode = "1"  # no soft edges: an LED is on or off
+        drawing.text((xy[0], xy[1] - self.top), text, font=self.font, fill=color)
+
+
 def self_check():  # 'A' in 6x10 has a horizontal bar and fits its box
     font = PixelFont(__file__.replace("pixelfont.py", "fonts/6x10.bdf"))
     picture = Image.new("RGB", (6, 10))
@@ -71,6 +90,13 @@ def self_check():  # 'A' in 6x10 has a horizontal bar and fits its box
     picture = Image.new("RGB", (6, 10))
     tight.draw(picture, (0, 0), "i", (255, 255, 255))
     assert any(picture.getpixel((0, y)) != (0, 0, 0) for y in range(10))  # starts at the left edge
+    import os
+    if os.path.exists("C:/Windows/Fonts/arial.ttf"):  # a computer font: its ink starts on the top row, pixels are on or off
+        arial = TrueTypeFont("C:/Windows/Fonts/arial.ttf", 13)
+        picture = Image.new("RGB", (arial.textlength("Hל"), arial.height))
+        arial.draw(picture, (0, 0), "Hל", (255, 0, 0))
+        assert any(picture.getpixel((x, 0)) != (0, 0, 0) for x in range(picture.width))
+        assert {picture.getpixel((x, y)) for x in range(picture.width) for y in range(picture.height)} == {(0, 0, 0), (255, 0, 0)}
 
 
 if __name__ == "__main__":

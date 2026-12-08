@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 
 PATH = Path(__file__).parent / "settings.json"
-WIDGET_TYPES = ("clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics", "lights")
+WIDGET_TYPES = ("clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics", "lights", "text")
 PANEL_SIZES = (16, 32, 64, 128)
 
 
@@ -79,6 +79,14 @@ def lights_ok(o):
             and (o.get("colors") != "custom" or all(isinstance(o.get(k), str) and HEX.fullmatch(o[k]) for k in ("from", "to"))))
 
 
+def text_ok(o):
+    """Options every text widget may have: the font choice (unknown names fall back to the pixel fonts), the free
+    text (short: it is drawn 30 times a second) and the sung-lyrics speed."""
+    return (isinstance(o.get("font", ""), str) and len(o.get("font", "")) <= 40
+            and isinstance(o.get("text", ""), str) and len(o.get("text", "")) <= 200
+            and isinstance(o.get("fill_speed", 50), (int, float)) and 0 <= o.get("fill_speed", 50) <= 100)
+
+
 def party_ok(p):
     """A mode's party effects (see party.py); every one has a default."""
     import party
@@ -142,6 +150,8 @@ def validate(s):
                     errors.append({"code": "unknown_widget", "mode": name, "type": w["type"]})
                 if w["type"] == "lights" and isinstance(w.get("options"), dict) and not lights_ok(w["options"]):
                     errors.append({"code": "bad_lights", "mode": name})
+                if isinstance(w.get("options"), dict) and not text_ok(w["options"]):
+                    errors.append({"code": "bad_text", "mode": name})
                 if w["w"] < 4 or w["h"] < 4:
                     errors.append({"code": "widget_too_small", "mode": name})
                 if w["x"] < 0 or w["y"] < 0 or w["x"] + w["w"] > width or w["y"] + w["h"] > height:
@@ -256,6 +266,13 @@ def self_check():
         return [e["code"] for e in validate(s)]
     assert with_lights(style="fire", colors="custom", speed=150, strength=40, mirror=True, **{"from": "#ff0000", "to": "#00ff00"}) == []
     assert with_lights() == []  # everything has a default
+    for wrong in ({"text": "x" * 201}, {"text": 5}, {"font": 3}, {"fill_speed": 101}, {"fill_speed": "fast"}):
+        with_text = copy.deepcopy(DEFAULTS)
+        with_text["modes"][0]["widgets"].append(widget("t", "text", 0, 0, 40, 16, **wrong))
+        assert [e["code"] for e in validate(with_text)] == ["bad_text"], wrong
+    ok = copy.deepcopy(DEFAULTS)
+    ok["modes"][0]["widgets"].append(widget("t", "text", 0, 0, 40, 16, text="שלום", font="arial", color="#ff0000"))
+    assert validate(ok) == []
     no_options = copy.deepcopy(DEFAULTS)
     no_options["modes"][0]["widgets"].append({"id": "l", "type": "lights", "x": 0, "y": 0, "w": 8, "h": 8, "options": ["x"]})
     assert "widget_no_options" in [e["code"] for e in validate(no_options)]  # an error, not a crash

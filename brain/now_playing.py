@@ -171,20 +171,17 @@ def info_panel(song):
 TITLE_COLOR, ARTIST_COLOR = (255, 255, 255), (120, 180, 255)
 
 
-def title_and_artist(song, width, height, with_title=True, with_artist=True, title_color=TITLE_COLOR, artist_color=ARTIST_COLOR):
+def title_and_artist(song, width, height, with_title=True, with_artist=True, title_color=TITLE_COLOR, artist_color=ARTIST_COLOR, font=INFO_FONT):
     """Title (white) over artist (blue), small letters, vertically centred, whole words only."""
     text = Image.new("RGB", (width, height))
-    rows = max(height // INFO_FONT.height, 1)
+    rows = max(height // font.height, 1)
     artist_rows = min(2, rows - 1) if with_title else rows  # short names: up to 2 rows, the title keeps at least 1
-    artist = fit(song["artist"], width, INFO_FONT, artist_rows) if with_artist else []
-    title = fit(song["title"], width, INFO_FONT, rows - len(artist)) if with_title else []
-    top = (height - (len(title) + len(artist)) * INFO_FONT.height) // 2
-    draw_rows(text, title, top, INFO_FONT.height, INFO_FONT, title_color)
-    draw_rows(text, artist, top + len(title) * INFO_FONT.height, INFO_FONT.height, INFO_FONT, artist_color)
+    artist = fit(song["artist"], width, font, artist_rows) if with_artist else []
+    title = fit(song["title"], width, font, rows - len(artist)) if with_title else []
+    top = (height - (len(title) + len(artist)) * font.height) // 2
+    draw_rows(text, title, top, font.height, font, title_color)
+    draw_rows(text, artist, top + len(title) * font.height, font.height, font, artist_color)
     return text
-
-
-LYRIC_STEP = LYRIC_FONT.height + 1  # distance between lyric rows
 
 
 LYRIC_COLOR = (255, 210, 80)
@@ -193,44 +190,46 @@ LYRIC_COLOR = (255, 210, 80)
 FILL_PER_CHAR = 0.15  # sung lyrics: the fill takes at most this long a letter (a line before a long pause stays lively)
 
 
-def sung_share(words, into_line, line_length):
+def sung_share(words, into_line, line_length, per_char=FILL_PER_CHAR):
     """How much of the line is sung, 0-1. Only line start times are known (no word times): the fill is spread
     over the line, done just before the next one."""
     if not words:
         return 1.0
-    fill = min(line_length * 0.95, max(1.5, len(words) * FILL_PER_CHAR))
+    fill = min(line_length * 0.95, max(len(words), 10) * per_char)  # a short line: as long as 10 letters
     return min(max(into_line / fill, 0.0), 1.0)
 
 
-def lyric_view(words, into_line, line_length, width=64, height=HEIGHT, color=LYRIC_COLOR, sung_color=None):
+def lyric_view(words, into_line, line_length, width=64, height=HEIGHT, color=LYRIC_COLOR, sung_color=None, font=LYRIC_FONT, per_char=FILL_PER_CHAR):
     """The lyrics box for one line; a line longer than the box rolls up smoothly while it is sung.
-    With sung_color, the sung part of the line is drawn in it, pixel column by column (Hebrew from the right)."""
-    rows = wrap(words or "", width - 1, LYRIC_FONT)
-    tape = Image.new("RGB", (width, max(len(rows) * LYRIC_STEP, height)))
-    draw_rows(tape, rows, 0, LYRIC_STEP, LYRIC_FONT, color)
+    With sung_color, the sung part of the line is drawn in it, pixel column by column (Hebrew from the right),
+    at most per_char seconds a letter."""
+    step = font.height + 1  # distance between lyric rows
+    rows = wrap(words or "", width - 1, font)
+    tape = Image.new("RGB", (width, max(len(rows) * step, height)))
+    draw_rows(tape, rows, 0, step, font, color)
     if sung_color is not None:
         lit = Image.new("RGB", tape.size)
-        draw_rows(lit, rows, 0, LYRIC_STEP, LYRIC_FONT, sung_color)
+        draw_rows(lit, rows, 0, step, font, sung_color)
         mask = Image.new("L", tape.size)
-        lengths = [LYRIC_FONT.textlength(get_display(row)) for row in rows]
-        left = sung_share(words, into_line, line_length) * sum(lengths)  # pixels of text still to light, row by row
+        lengths = [font.textlength(get_display(row)) for row in rows]
+        left = sung_share(words, into_line, line_length, per_char) * sum(lengths)  # pixels of text still to light, row by row
         for i, (row, length) in enumerate(zip(rows, lengths)):
             part = min(max(left, 0), length)
             x0 = width - part if is_hebrew(row) else 0
-            mask.paste(255, (int(x0), i * LYRIC_STEP, int(x0 + part) if not is_hebrew(row) else width, (i + 1) * LYRIC_STEP))
+            mask.paste(255, (int(x0), i * step, int(x0 + part) if not is_hebrew(row) else width, (i + 1) * step))
             left -= length
         tape.paste(lit, mask=mask)
-    extra = max(len(rows) * LYRIC_STEP - (height + 1), 0)  # pixels hidden below the box
+    extra = max(len(rows) * step - (height + 1), 0)  # pixels hidden below the box
     scroll = round(extra * ease((into_line / line_length - 0.15) / 0.65))  # done by 80% of the line
     return tape.crop((0, scroll, width, scroll + height))
 
 
-def lyrics_panel(song, seconds, width=64, height=HEIGHT, color=LYRIC_COLOR, sung_color=None):
+def lyrics_panel(song, seconds, width=64, height=HEIGHT, color=LYRIC_COLOR, sung_color=None, font=LYRIC_FONT, per_char=FILL_PER_CHAR):
     """The line being sung; a new line slides up and pushes the old one out."""
     words, into_line, line_length, previous, previous_length = line_at(song["lyrics"], seconds)
-    view = lyric_view(words, into_line, line_length, width, height, color, sung_color)
+    view = lyric_view(words, into_line, line_length, width, height, color, sung_color, font, per_char)
     if into_line < SLIDE_SECONDS and previous is not None:
-        old = lyric_view(previous, previous_length, previous_length, width, height, color, sung_color)
+        old = lyric_view(previous, previous_length, previous_length, width, height, color, sung_color, font, per_char)
         view = slide(old, view, into_line / SLIDE_SECONDS)
     return view
 
@@ -271,6 +270,8 @@ def self_check():
     assert sung_share(line, 0, 10) == 0 and abs(sung_share(line, 2.25, 10) - 0.5) < 1e-9 and sung_share(line, 5, 10) == 1
     assert abs(sung_share(line, 1, 2) - 1 / 1.9) < 1e-9  # a short line: done just before the next one
     assert sung_share("", 0, 3) == 1
+    assert sung_share(line, 2.25, 10, per_char=0.075) == 1 and abs(sung_share(line, 2.25, 10, per_char=0.3) - 0.25) < 1e-9  # the speed slider
+    assert sung_share("ab", 0.75, 10, per_char=0.15) == 0.5  # a short line takes as long as 10 letters, at any speed
     red, green = (255, 0, 0), (0, 255, 0)
 
     def where(img, rgb):

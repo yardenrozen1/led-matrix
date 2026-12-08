@@ -1,19 +1,67 @@
 """Each widget draws itself into a picture the size of its box."""
 import colorsys
+import functools
+import os
 from dataclasses import dataclass
 from datetime import datetime
 
+from bidi.algorithm import get_display
 from PIL import Image
 
 import beat
 import lights
 import now_playing as np
-from pixelfont import PixelFont
+from pixelfont import PixelFont, TrueTypeFont
 
-FONTS = [PixelFont(np.HERE / "fonts" / f"{name}.bdf") for name in ("5x8", "6x10", "6x12", "6x13")]  # short to tall
-# 5x8 draws "." as a 3x3 cross, which reads as "+" in prices: one pixel on the baseline instead
-_advance, _w, _h, _dx, _dy, _rows = FONTS[0].glyphs["."]
-FONTS[0].glyphs["."] = (_advance, _w, _h, _dx, _dy, [0] * (_h - 2) + [0x20 << 24, 0])
+
+def pixel_fonts(tight=False):
+    fonts = [PixelFont(np.HERE / "fonts" / f"{name}.bdf", tight) for name in ("5x8", "6x10", "6x12", "6x13")]  # short to tall
+    if not tight:  # the same 5x8 and 6x10 now_playing draws with, so the Music mode looks the same both ways
+        fonts[:2] = [np.INFO_FONT, np.LYRIC_FONT]
+    # 5x8 draws "." as a 3x3 cross, which reads as "+" in prices: one pixel on the baseline instead
+    advance, w, h, dx, dy, _ = fonts[0].glyphs["."]
+    fonts[0].glyphs["."] = (advance, w, h, dx, dy, [0] * (h - 2) + [0x20 << 24, 0])
+    return fonts
+
+
+FONTS = pixel_fonts()
+# the font choice of text widgets: the board's own pixel fonts, or Windows fonts that have Hebrew and stay clear on LEDs
+# (Segoe, Frank Ruehl and the thin Gisha and David were tried: unreadable in small sizes)
+TRUETYPE = {"arial": "arial", "arial_bold": "arialbd", "tahoma": "tahoma", "tahoma_bold": "tahomabd", "gisha_bold": "gishabd",
+            "david_bold": "davidbd"}
+WINDOWS_FONTS = os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts")
+
+
+@functools.cache
+def family(name):
+    """The fonts of a font choice, short to tall. Unknown, or a Windows font this computer lacks: the pixel fonts."""
+    if name == "pixel_tight":
+        return pixel_fonts(tight=True)
+    path = os.path.join(WINDOWS_FONTS, TRUETYPE.get(name, "-") + ".ttf")
+    if not os.path.exists(path):
+        return FONTS
+    fonts = {}
+    for size in range(7, 48):
+        font = TrueTypeFont(path, size)
+        fonts.setdefault(font.height, font)
+    return [fonts[h] for h in sorted(fonts)]
+
+
+def fonts_of(widget):
+    return family(widget["options"].get("font") or "pixel")
+
+
+def font_for(fonts, height):
+    """The tallest font at most height pixels tall; the smallest if none is."""
+    fitting = [f for f in fonts if f.height <= height]
+    return fitting[-1] if fitting else fonts[0]
+
+
+def fill_seconds(widget):
+    """Sung lyrics: seconds a letter, from the speed slider (0-100, middle = FILL_PER_CHAR; each 50 = 4 times faster)."""
+    speed = widget["options"].get("fill_speed", 50)
+    speed = min(max(speed, 0), 100) if isinstance(speed, (int, float)) else 50
+    return np.FILL_PER_CHAR * 4 ** ((50 - speed) / 50)
 SAMPLE_SONG = {  # shown in the editor while nothing plays
     "artist": "Artist Name", "title": "Song Title", "album": "",
     "cover": Image.merge("RGB", [Image.linear_gradient("L"), Image.linear_gradient("L").rotate(90),
@@ -105,23 +153,17 @@ def lyric_colors(widget, song, shift=0):
     return tuple(round(c * 0.3) for c in base), base
 
 
-def pick_font(h, rows=1):
-    """The tallest font with rows rows fitting in h pixels; the smallest if none fits."""
-    fitting = [f for f in FONTS if rows * f.height <= h]
-    return fitting[-1] if fitting else FONTS[0]
-
-
-def big_text(text, w, h, rgb):
+def big_text(text, w, h, rgb, fonts=FONTS):
     """One centred line, as large as fits: the tallest font, then doubled/tripled pixels if there is room."""
     best = None
-    for font in FONTS:
+    for font in fonts:
         length = font.textlength(text)
         for k in range(1, 9):
             if length * k <= w and font.height * k <= h and (best is None or font.height * k > best[1].height * best[0]):
                 best = (k, font)
     box = Image.new("RGB", (w, h))
     if best is None:  # does not fit even in the smallest font: cut it
-        font = FONTS[0]
+        font = fonts[0]
         rows = np.fit(text, w, font, 1)
         np.draw_rows(box, rows, (h - font.height) // 2, font.height, font, rgb)
         return box
@@ -141,21 +183,24 @@ def draw(widget, ctx):
     w, h, kind = widget["w"], widget["h"], widget["type"]
     song = ctx.song or (SAMPLE_SONG if ctx.sample else None)
     seconds = ctx.song_seconds if ctx.song else 1.0
+    fonts = fonts_of(widget)
     if kind == "lights":
         palette = cover_palette(song["cover"])[:3] if song and song.get("cover") is not None else None
         return lights.draw(widget["options"], ctx.music, w, h, ctx.now.timestamp(), palette)
     if kind == "clock":
         text = ctx.now.strftime("%H:%M:%S" if widget["options"].get("seconds") else "%H:%M")
-        return big_text(text, w, h, color(widget, (255, 255, 255)))
+        return big_text(text, w, h, color(widget, (255, 255, 255)), fonts)
     if kind == "date":
         text = ctx.now.strftime("%d/%m")
-        if ctx.weather is not None and FONTS[0].textlength(text + " " + degrees(ctx.weather)) <= w:
+        if ctx.weather is not None and fonts[0].textlength(text + " " + degrees(ctx.weather)) <= w:
             text += " " + degrees(ctx.weather)
-        return big_text(text, w, h, color(widget, (0, 160, 255)))
+        return big_text(text, w, h, color(widget, (0, 160, 255)), fonts)
     if kind == "weather":
-        return big_text(degrees(ctx.weather), w, h, color(widget, (255, 210, 80)))
+        return big_text(degrees(ctx.weather), w, h, color(widget, (255, 210, 80)), fonts)
     if kind == "stock":
-        return stock(widget, ctx, w, h)
+        return stock(widget, ctx, w, h, fonts)
+    if kind == "text":
+        return text_box(widget["options"].get("text", ""), w, h, color(widget, (255, 255, 255)), fonts)
     if song is None:  # music widgets with nothing playing
         return Image.new("RGB", (w, h))
     if kind == "cover":
@@ -168,15 +213,39 @@ def draw(widget, ctx):
     if kind == "title":
         return np.title_and_artist(song, w, h, with_artist=widget["options"].get("with_artist", False),
                                    title_color=color(widget, np.TITLE_COLOR, song=song, shift=ctx.shift),
-                                   artist_color=color(widget, np.ARTIST_COLOR, "artist_color", song, ctx.shift))
+                                   artist_color=color(widget, np.ARTIST_COLOR, "artist_color", song, ctx.shift), font=font_for(fonts, 8))
     if kind == "artist":
-        return np.title_and_artist(song, w, h, with_title=False, artist_color=color(widget, np.ARTIST_COLOR, song=song, shift=ctx.shift))
+        return np.title_and_artist(song, w, h, with_title=False, artist_color=color(widget, np.ARTIST_COLOR, song=song, shift=ctx.shift),
+                                   font=font_for(fonts, 8))
     if kind == "lyrics":
-        return np.lyrics_panel(song, seconds, w, h, *lyric_colors(widget, song, ctx.shift))
+        return np.lyrics_panel(song, seconds, w, h, *lyric_colors(widget, song, ctx.shift), font_for(fonts, 10), fill_seconds(widget))
     raise ValueError(f"unknown widget {kind}")
 
 
-def stock_rows(symbol, quote, w, h):
+def text_box(text, w, h, rgb, fonts=FONTS):
+    """Free text, centred: one line as large as fits; a longer text in rows of whole words, in the tallest font that
+    fits them all; cut with '..' if it does not fit even in the smallest. Hebrew right to left."""
+    text = " ".join(text.split())
+    if not text:
+        return Image.new("RGB", (w, h))
+    if any(f.textlength(get_display(text)) <= w and f.height <= h for f in fonts):
+        return big_text(get_display(text), w, h, rgb, fonts)
+    for font in reversed(fonts):
+        rows = np.wrap(text, w, font)
+        if len(rows) * (font.height + 1) - 1 <= h:
+            break
+    else:
+        font = fonts[0]
+        rows = np.fit(text, w, font, max((h + 1) // (font.height + 1), 1))
+    box = Image.new("RGB", (w, h))
+    top = (h - len(rows) * (font.height + 1) + 1) // 2
+    for i, row in enumerate(rows):
+        row = get_display(row)
+        font.draw(box, ((w - font.textlength(row)) // 2, top + i * (font.height + 1)), row, rgb)
+    return box
+
+
+def stock_rows(symbol, quote, w, h, small=FONTS[0]):
     """The most complete layout that fits whole in the box, so a number is never cut:
     symbol, price in dollars, change since yesterday's close. The change is the last thing dropped."""
     if quote is None:
@@ -185,24 +254,23 @@ def stock_rows(symbol, quote, w, h):
         price, change = quote
         p, c = (f"{price:.2f}" if price < 1000 else f"{price:.0f}"), f"{change:+.1f}%"
         options = [[f"{symbol} {p} {c}"], [symbol, f"{p} {c}"], [symbol, p, c], [symbol, c], [f"{symbol} {c}"], [c]]
-    small = FONTS[0]
     for rows in options:
         if len(rows) * small.height <= h and all(small.textlength(r) <= w for r in rows):
             return rows
     return options[-1]
 
 
-def stock(widget, ctx, w, h):
+def stock(widget, ctx, w, h, fonts=FONTS):
     """Symbol in its colour, price and change in green (up) or red (down), one item per row when there is room."""
     symbol = widget["options"].get("symbol", "").upper()
     quote = ctx.stocks.get(symbol)
     trend = (160, 160, 160) if quote is None else (0, 220, 90) if quote[1] >= 0 else (255, 60, 60)
-    rows = stock_rows(symbol, quote, w, h)
+    rows = stock_rows(symbol, quote, w, h, fonts[0])
     box = Image.new("RGB", (w, h))
     for i, row in enumerate(rows):
         top, bottom = h * i // len(rows), h * (i + 1) // len(rows)
         rgb = color(widget, (255, 255, 255)) if row == symbol else trend
-        box.paste(big_text(row, w, bottom - top, rgb), (0, top))
+        box.paste(big_text(row, w, bottom - top, rgb, fonts), (0, top))
     return box
 
 
@@ -238,3 +306,21 @@ def self_check():
     assert lyric_colors(karaoke, song) == (cover_palette(cover)[0], cover_palette(cover)[1])  # never the same colour twice
     karaoke["options"]["color"] = "#ffffff"
     assert lyric_colors(karaoke, song) == ((255, 255, 255), cover_palette(cover)[0])  # the strongest cover colour
+    # fonts: an unknown choice is the pixel fonts; a Windows font comes in many heights, short to tall
+    assert family("nope") is FONTS and fonts_of({"options": {}}) is FONTS and font_for(FONTS, 10).height == 10
+    assert font_for(FONTS, 40).height == 13 and font_for(FONTS, 3).height == 8
+    if os.path.exists(os.path.join(WINDOWS_FONTS, "arial.ttf")):
+        arial = family("arial")
+        assert len(arial) > 20 and all(a.height < b.height for a, b in zip(arial, arial[1:]))
+        assert big_text("12:45", 128, 32, (255, 255, 255), arial).getbbox()[3] - big_text("12:45", 128, 32, (255, 255, 255), arial).getbbox()[1] > 20
+    # sung lyrics speed: middle = FILL_PER_CHAR, faster to the right, bad values = the middle
+    assert fill_seconds({"options": {}}) == np.FILL_PER_CHAR == fill_seconds({"options": {"fill_speed": "x"}})
+    assert fill_seconds({"options": {"fill_speed": 100}}) == np.FILL_PER_CHAR / 4 and fill_seconds({"options": {"fill_speed": 0}}) == np.FILL_PER_CHAR * 4
+    # free text: a short text one big line; a long one in rows that all show; a very long one cut, never past the box
+    short = text_box("Hi", 64, 32, (255, 255, 255))
+    assert short.getbbox()[3] - short.getbbox()[1] > 10
+    long = text_box("שלום לכולם וברוכים הבאים למסיבה", 64, 32, (255, 255, 255))
+    lit_rows = [y for y in range(32) if any(long.getpixel((x, y)) != (0, 0, 0) for x in range(64))]
+    assert lit_rows[-1] - lit_rows[0] > 12, lit_rows  # more than one row
+    assert text_box("word " * 200, 40, 16, (255, 255, 255)).size == (40, 16)
+    assert text_box("", 40, 16, (255, 255, 255)).getbbox() is None

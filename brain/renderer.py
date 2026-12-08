@@ -8,7 +8,7 @@ from PIL import Image, ImageFilter
 import now_playing
 import party
 import settings
-from widgets import Context, draw, pick_font
+from widgets import Context, draw
 
 
 def render_frame(s, mode, ctx):
@@ -47,7 +47,6 @@ def self_check():
     normal = settings.DEFAULTS["modes"][0]
     pic = render_frame(settings.DEFAULTS, normal, dataclasses.replace(ctx, song=None, weather=21.4))
     assert pic.getbbox() is not None  # something is lit
-    assert pick_font(10).height == 10 and pick_font(40).height == 13 and pick_font(3).height == 8
     # every widget's colour can be chosen
     red = lambda pic: any(p == (255, 0, 0) for p in pic.get_flattened_data())
     for kind, extra in (("title", {}), ("artist", {}), ("lyrics", {}), ("title", {"with_artist": True, "artist_color": "#ff0000", "color": "#ffffff"})):

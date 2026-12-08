@@ -4,9 +4,11 @@ import { t } from "./i18n.js";
 import { boardSize, mode, on, save, store } from "./store.js";
 import { brightnessControl, el, percentSlider, switchRow } from "./ui.js";
 
-const TYPES = ["clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics", "lights"];
+const TYPES = ["clock", "date", "weather", "stock", "cover", "title", "artist", "lyrics", "text", "lights"];
+// widget fonts: the board's pixel fonts, or Windows fonts (the brain falls back to the pixel ones where they are missing)
+const FONTS = ["pixel", "pixel_tight", "arial", "arial_bold", "tahoma", "tahoma_bold", "gisha_bold", "david_bold"];
 const LIGHT_STYLES = ["flash", "colors", "ripple", "chase", "split", "spectrum", "wave", "fire", "sparkles", "rainbow", "pulse"];
-const DEFAULT_COLORS = { clock: "#ffffff", date: "#00a0ff", weather: "#ffd250", stock: "#ffffff", title: "#ffffff", artist: "#78b4ff", lyrics: "#ffd250" };
+const DEFAULT_COLORS = { clock: "#ffffff", date: "#00a0ff", weather: "#ffd250", stock: "#ffffff", title: "#ffffff", artist: "#78b4ff", lyrics: "#ffd250", text: "#ffffff" };
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const newId = (prefix) => prefix + "-" + Math.random().toString(36).slice(2, 7);
 
@@ -15,7 +17,7 @@ const parts = {};
 
 export function mount(node) {
   root = node;
-  parts.tabs = el("div", { className: "seg" });
+  parts.tabs = el("div", { className: "seg wrap" });
   parts.stage = el("div", { className: "stage", dir: "ltr" });
   parts.preview = el("img", { className: "stage-img", alt: "" });
   parts.lines = el("div", { className: "stage-layer" });
@@ -26,6 +28,7 @@ export function mount(node) {
   parts.zoomIn = el("button", { type: "button", className: "btn step", innerHTML: ICONS.plus, onclick: () => setZoom(zoom + 1) });
   parts.zoomLabel = el("span", { className: "zoom-label" });
   parts.hint = el("p", { className: "hint" });
+  parts.list = el("div", { className: "tray" });  // every widget by name: picks one hidden under another
   parts.tray = el("div", { className: "tray" });
   parts.selected = el("div", { className: "plate" });
   parts.settings = el("div", { className: "plate" });
@@ -38,7 +41,8 @@ export function mount(node) {
     el("div", { className: "plate" },
       el("div", { className: "stage-frame" }, parts.stage),
       parts.caption,
-      el("div", { className: "row" }, el("div", { className: "zoom" }, parts.zoomOut, parts.zoomLabel, parts.zoomIn), parts.hint)),
+      el("div", { className: "row" }, el("div", { className: "zoom" }, parts.zoomOut, parts.zoomLabel, parts.zoomIn), parts.hint),
+      parts.list),
     el("div", { className: "plate" }, parts.addTitle, parts.tray),
     parts.selected,
     parts.settings,
@@ -103,6 +107,12 @@ function renderStage() {
     Object.assign(box.style, { left: wd.x * zoom + "px", top: wd.y * zoom + "px", width: wd.w * zoom + "px", height: wd.h * zoom + "px" });
     box.addEventListener("pointerdown", (e) => startDrag(e, wd, e.target.classList.contains("handle")));
     return box;
+  }));
+  parts.list.replaceChildren(...currentMode().widgets.map((wd) => {
+    const b = el("button", { type: "button", className: "chip", textContent: t("widget." + wd.type),
+      onclick: () => { selected = wd.id; renderStage(); renderSelected(); } });
+    b.setAttribute("aria-pressed", String(wd.id === selected));
+    return b;
   }));
 }
 
@@ -203,6 +213,20 @@ function renderSelected() {
     style.onchange = () => { wd.options.style = style.value; save(); renderSelected(); };
     options.push(field(t("editor.lyricStyle"), style));
     if (wd.options.style === "karaoke") color(t("editor.sungColor"), "sung_color", "#50c8ff");
+    if (wd.options.style !== "plain") {
+      options.push(percentSlider(t("editor.fillSpeed"), wd.options.fill_speed ?? 50, (v) => { wd.options.fill_speed = v; save(); }).el,
+        el("p", { className: "hint", textContent: t("editor.fillSpeed.hint") }));
+    }
+  }
+  if (wd.type === "text") {
+    const input = el("textarea", { value: wd.options.text || "", dir: "auto", rows: 2, maxLength: 200 });
+    input.oninput = () => { wd.options.text = input.value; save(); };
+    options.push(field(t("editor.text"), input));
+  }
+  if (wd.type in DEFAULT_COLORS) {
+    const font = el("select", {}, ...FONTS.map((f) => el("option", { value: f, textContent: t("font." + f), selected: (wd.options.font || "pixel") === f })));
+    font.onchange = () => { wd.options.font = font.value; save(); };
+    options.push(field(t("editor.font"), font));
   }
   if (wd.type === "lights") {
     const select = (label, key, values, fallback, prefix) => {
@@ -329,6 +353,7 @@ function addWidget(type) {
   const wd = { id: newId(type), type, x: 0, y: 0, w: Math.min(type === "cover" ? h : 40, w), h: Math.min(type === "cover" ? h : 16, h), options: {} };
   if (type === "lights") Object.assign(wd, { w, h, options: { style: "flash", colors: "rainbow" } });
   if (type === "stock") wd.options.symbol = "AAPL";
+  if (type === "text") Object.assign(wd, { w: Math.min(64, w), options: { text: t("editor.textSample") } });
   currentMode().widgets.push(wd);
   selected = wd.id;
   render();
