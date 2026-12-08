@@ -116,20 +116,33 @@ function renderStage() {
   }));
 }
 
+/** at moved so that its start, middle or end lands on the nearest target within near; else at unchanged. */
+function snap(at, size, targets, near) {
+  let best = null;
+  for (const t of targets) for (const edge of [at, at + size / 2, at + size]) if (Math.abs(t - edge) <= near && (best === null || Math.abs(t - edge) < Math.abs(best))) best = t - edge;
+  return Math.round(at + (best ?? 0));
+}
+
 // Drag moves a widget; dragging its corner resizes it. Whole board pixels, always inside the board.
 function startDrag(e, wd, resize) {
   e.preventDefault();
   if (selected !== wd.id) { selected = wd.id; renderStage(); renderSelected(); }
   const start = { x: e.clientX, y: e.clientY, wx: wd.x, wy: wd.y, ww: wd.w, wh: wd.h };
   const { w: bw, h: bh } = boardSize();
+  // snap: edges and middles jump to the board's sides and middle, each panel's sides and middle, and the other widgets'
+  // edges and middles, when within about 8 screen pixels
+  const p = store.settings.panels, others = currentMode().widgets.filter((o) => o !== wd), near = Math.max(1, Math.round(8 / zoom));
+  const xs = [0, bw, ...Array.from({ length: p.cols }, (_, i) => [i * p.panel_w, (i + 0.5) * p.panel_w]).flat(), ...others.flatMap((o) => [o.x, o.x + o.w / 2, o.x + o.w])];
+  const ys = [0, bh, ...Array.from({ length: p.rows }, (_, i) => [i * p.panel_h, (i + 0.5) * p.panel_h]).flat(), ...others.flatMap((o) => [o.y, o.y + o.h / 2, o.y + o.h])];
+  xs.push(bw / 2); ys.push(bh / 2);
   const move = (ev) => {
     const dx = Math.round((ev.clientX - start.x) / zoom), dy = Math.round((ev.clientY - start.y) / zoom);
     if (resize) {
-      wd.w = clamp(start.ww + dx, 4, bw - wd.x);
-      wd.h = clamp(start.wh + dy, 4, bh - wd.y);
+      wd.w = clamp(snap(start.wx + start.ww + dx, 0, xs, near) - wd.x, 4, bw - wd.x);
+      wd.h = clamp(snap(start.wy + start.wh + dy, 0, ys, near) - wd.y, 4, bh - wd.y);
     } else {
-      wd.x = clamp(start.wx + dx, 0, bw - wd.w);
-      wd.y = clamp(start.wy + dy, 0, bh - wd.h);
+      wd.x = clamp(snap(start.wx + dx, wd.w, xs, near), 0, bw - wd.w);
+      wd.y = clamp(snap(start.wy + dy, wd.h, ys, near), 0, bh - wd.h);
     }
     renderStage();
     renderNumbers();
